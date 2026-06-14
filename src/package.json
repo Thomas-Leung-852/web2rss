@@ -1,0 +1,21 @@
+{
+  "name": "web-to-rss",
+  "version": "1.0.0",
+  "description": "Web scraper → AI summariser → RSS feed for newsLookup Gen2",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.0",
+    "cheerio": "^1.0.0",
+    "puppeteer": "^24.15.0",
+    "eta": "^4.6.0",
+    "dotenv": "^16.0.0",
+    "ollama": ">=0.5.18"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

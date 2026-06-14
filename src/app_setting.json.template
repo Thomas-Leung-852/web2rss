@@ -1,0 +1,7 @@
+{
+  "publishWindow": "1w",
+  "pollIntervalMinutes": 30,
+  "retryCount": 1,
+  "timeoutMinutes": 10,
+  "showFeedThumbnails": true
+}

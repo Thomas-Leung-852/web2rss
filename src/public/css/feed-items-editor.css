@@ -1,0 +1,389 @@
+/*
+ * FILE: public/css/feed-items-editor.css
+ * UPDATED: added filter bar + dup colour band styles
+ * LOADED BY: index.eta via <link rel="stylesheet" href="/css/feed-items-editor.css"/>
+ *
+ * PURPOSE:
+ *   All styles scoped to the Feed Items Editor overlay (#feedItemsModal).
+ *   Intentionally separate from app.css so the feature can be
+ *   added / removed cleanly without touching shared styles.
+ *
+ * CSS VARIABLES USED (all defined in app.css :root):
+ *   --bg, --surface, --surface2, --surface3, --border,
+ *   --accent, --accent-dim, --text, --muted, --ok, --warn,
+ *   --danger, --radius, --nav-h
+ */
+
+/* ── Dup group colour bands ────────────────────────────────── */
+:root {
+  --fie-dup-0: #6c63ff;
+  --fie-dup-1: #f59e0b;
+  --fie-dup-2: #34d399;
+  --fie-dup-3: #f472b6;
+  --fie-dup-4: #60a5fa;
+}
+
+/* ── Filter bar ────────────────────────────────────────────── */
+.fie-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .55rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.fie-search-wrap {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.fie-search-icon {
+  position: absolute;
+  left: .55rem;
+  color: var(--muted);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+}
+.fie-search-icon svg { width: 14px; height: 14px; stroke-width: 2; }
+
+.fie-search-input {
+  width: 100%;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: .8rem;
+  padding: .4rem .5rem .4rem 1.9rem;
+  outline: none;
+  transition: border-color .2s;
+}
+.fie-search-input:focus { border-color: var(--accent); }
+.fie-search-input::placeholder { color: var(--muted); font-size: .78rem; }
+
+.fie-dup-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .4rem .65rem;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.fie-dup-btn svg { width: 13px; height: 13px; stroke-width: 2; }
+.fie-dup-btn:hover {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.fie-dup-btn.active {
+  background: rgba(251,191,36,.12);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* Divider between dup groups */
+.fie-dup-divider {
+  height: 1px;
+  background: var(--border);
+  margin: .25rem 1.1rem;
+}
+
+/* ── Overlay backdrop ──────────────────────────────────────── */.fie-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .72);
+  z-index: 55;                      /* above site modal (50), below confirm (60) */
+  display: flex;
+  align-items: flex-end;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.fie-overlay.hidden { display: none; }
+
+/* ── Bottom sheet panel ────────────────────────────────────── */
+.fie-panel {
+  background: var(--surface);
+  border-radius: var(--radius) var(--radius) 0 0;
+  border-top: 1px solid var(--border);
+  width: 100%;
+  height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Panel header ──────────────────────────────────────────── */
+.fie-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--border);
+  margin: .9rem auto .6rem;
+  flex-shrink: 0;
+}
+
+.fie-header {
+  padding: 0 1.25rem .75rem;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.fie-title {
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: .2rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fie-subtitle {
+  font-size: .73rem;
+  color: var(--muted);
+}
+
+.fie-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: .35rem;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  transition: color .15s, background .15s;
+}
+.fie-close:hover {
+  color: var(--text);
+  background: var(--surface2);
+}
+.fie-close svg { width: 18px; height: 18px; stroke-width: 2; }
+
+/* ── Scrollable item list ──────────────────────────────────── */
+.fie-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: .5rem 0;
+}
+
+/* ── Single item row ───────────────────────────────────────── */
+.fie-item {
+  display: flex;
+  align-items: flex-start;
+  gap: .65rem;
+  padding: .6rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  transition: background .15s;
+}
+.fie-item:last-child { border-bottom: none; }
+.fie-item:hover { background: var(--surface2); }
+
+.fie-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.fie-item-title {
+  font-size: .82rem;
+  font-weight: 500;
+  line-height: 1.4;
+  word-break: break-word;
+  margin-bottom: .3rem;
+}
+.fie-item-title a {
+  color: var(--text);
+  text-decoration: none;
+}
+.fie-item-title a:hover { color: var(--accent); }
+
+/* Date display / inline editor */
+.fie-date-wrap {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+
+.fie-date-label {
+  font-size: .7rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: .1rem .2rem;
+  transition: color .15s, background .15s;
+}
+.fie-date-label:hover {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.fie-date-input {
+  font-size: .72rem;
+  background: var(--surface3);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--text);
+  padding: .15rem .4rem;
+  outline: none;
+  font-family: monospace;
+  display: none;
+  width: 180px;
+}
+.fie-date-input.active { display: inline-block; }
+
+.fie-date-save {
+  display: none;
+  padding: .15rem .5rem;
+  font-size: .7rem;
+  font-weight: 600;
+  background: var(--accent-dim);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  color: var(--accent);
+  cursor: pointer;
+  transition: background .15s;
+}
+.fie-date-save:hover { background: var(--accent); color: #fff; }
+.fie-date-save.active { display: inline-flex; }
+
+/* Item delete button */
+.fie-item-del {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: .3rem;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  transition: color .15s, background .15s;
+  margin-top: .1rem;
+}
+.fie-item-del:hover {
+  color: var(--danger);
+  background: rgba(248, 113, 113, .1);
+}
+.fie-item-del svg { width: 15px; height: 15px; stroke-width: 2; }
+
+/* ── Loading / empty / error states ───────────────────────── */
+.fie-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 1.5rem;
+  gap: .75rem;
+  color: var(--muted);
+  font-size: .85rem;
+  text-align: center;
+}
+.fie-state .fie-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid var(--accent);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: fie-spin .7s linear infinite;
+}
+@keyframes fie-spin { to { transform: rotate(360deg); } }
+
+/* ── Pagination bar ────────────────────────────────────────── */
+.fie-pagination {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  padding: .65rem 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.fie-page-info {
+  font-size: .78rem;
+  color: var(--muted);
+  min-width: 80px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.fie-page-btn {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  cursor: pointer;
+  padding: .35rem .7rem;
+  font-size: .8rem;
+  font-weight: 600;
+  transition: border-color .15s, color .15s;
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+}
+.fie-page-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.fie-page-btn:disabled {
+  opacity: .35;
+  cursor: not-allowed;
+}
+.fie-page-btn svg { width: 14px; height: 14px; stroke-width: 2.2; }
+
+/* ── Thumbnail cell (S2-2) ─────────────────────────────────── */
+.fie-thumb {
+  flex-shrink: 0;
+  width: 180px;
+  height: 120px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: .1rem;
+}
+
+.fie-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Placeholder dash shown when image_url is empty */
+.fie-thumb-empty {
+  color: var(--muted);
+  font-size: .75rem;
+  line-height: 1;
+}
+
+/* Hide thumbnail column when toggle is off (S2-4) */
+.fie-list.hide-thumbs .fie-thumb { display: none; }
+
+/* ── Desktop breakpoint ────────────────────────────────────── */
+@media (min-width: 640px) {
+  .fie-panel {
+    max-width: 680px;
+    margin: 0 auto;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+}

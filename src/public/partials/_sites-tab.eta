@@ -1,0 +1,174 @@
+<%
+/*
+ * PARTIAL: _sites-tab.eta
+ * RENDERED BY: lib/template.js → renderPage() → included in index.eta
+ *
+ * PURPOSE:
+ *   Renders the Sites tab — the queue status bar, one site-card per
+ *   site, and the empty state when no sites exist.
+ *
+ * DATA AVAILABLE (from `it`):
+ *   it.sites       — array of site objects from sites.json
+ *                    shape: { name, url, pollIntervalMinutes, enabled,
+ *                             useVision, useJsBrowser, requireUrlDate, timezone,
+ *                             visionMobile, visionViewports }
+ *   it.feedStats   — object keyed by slug: { ready: bool, stored: int }
+ *                    missing key = site never polled yet → defaults to { ready:false, stored:0 }
+ *   it.toSlug(str) — converts site name → URL-safe slug (e.g. "CNN World" → "cnn-world")
+ *   it.esc(str)    — HTML-escapes a string; use for any user-supplied value in attributes
+ *
+ * GOTCHAS:
+ *   1. Use <%~ it.esc(...) %> (raw output + manual escape) for ALL user strings in
+ *      HTML attributes (onclick args, href, title). Never use <%= %> there — it
+ *      auto-escapes but breaks JS string literals inside onclick="...".
+ *   2. slug is derived once per loop iteration via it.toSlug(site.name).
+ *      It must stay in sync with the slug used in app.js (syncCardStats uses the
+ *      same derivation). Do NOT compute slug differently here.
+ *   3. id="status-<slug>" and id="count-<slug>" are live-updated by syncCardStats()
+ *      in app.js every 3s. If you rename these ids, update app.js too.
+ *   4. The toggle onchange calls toggleSite(slug, checked) in app.js.
+ *      It reloads the page after 300ms — do not add optimistic UI here.
+ *   5. requireUrlDate check: the guard `site.requireUrlDate !== 'false'` exists
+ *      because legacy entries may have stored the string "false" instead of "".
+ *      Keep that guard when editing.
+ */
+%>
+
+<!-- ══ SITES TAB ══════════════════════════════════════════ -->
+<div class="tab active" id="tab-sites">
+
+  <div class="queue-bar hidden" id="queueBar">
+    <div class="queue-spinner"></div>
+    <span id="queueMsg">Processing…</span>
+  </div>
+
+<%
+  const PRIORITY_LABEL = { 1:'Very High', 2:'High', 3:'Normal', 4:'Low', 5:'Can Wait' };
+  const PRIORITY_CLASS = { 1:'badge-priority-vh', 2:'badge-priority-hi', 3:'', 4:'badge-priority-lo', 5:'badge-priority-cw' };
+%>
+
+  <div class="filter-row">
+    <label for="siteFilter" style="font-size:.8rem;color:var(--muted)">Show:</label>
+    <select id="siteFilter" onchange="filterSites(this.value)" class="filter-select">
+      <option value="all">All Sites</option>
+      <option value="enabled">Enabled</option>
+      <option value="disabled">Disabled</option>
+    </select>
+  </div>
+
+  <div id="siteList">
+    <% for (const site of it.sites) {
+         const slug      = it.toSlug(site.name);
+         const stats     = it.feedStats[slug] || { ready: false, stored: 0 };
+         const isEnabled = site.enabled;
+         const isReady   = stats.ready;
+    %>
+    <div class="site-card <%= isEnabled ? '' : 'disabled' %>" data-enabled="<%= isEnabled ? 'true' : 'false' %>">
+      <div class="site-card-header">
+        <div class="site-name"><%~ it.esc(site.name) %></div>
+        <div class="site-actions">
+          <% if (PRIORITY_CLASS[site.priority || 3]) { %>
+            <span class="badge <%= PRIORITY_CLASS[site.priority || 3] %> priority-badge"
+              title="Priority: <%= PRIORITY_LABEL[site.priority || 3] %>">
+              <%= PRIORITY_LABEL[site.priority || 3] %>
+            </span>
+          <% } %>
+          <button class="btn btn-ghost btn-sm"
+            onclick="openEditModal('<%~ slug %>','<%~ it.esc(site.url) %>',<%= site.pollIntervalMinutes %>,<%= site.useVision ? 'true' : 'false' %>,'<%~ it.esc(site.timezone || '') %>',<%= site.useJsBrowser ? 'true' : 'false' %>,'<%~ it.esc(site.requireUrlDate || '') %>',<%= site.priority || 3 %>,<%= site.visionMobile ? 'true' : 'false' %>)">
+            Edit
+          </button>
+          <button class="btn btn-danger-ghost btn-sm"
+            onclick="openDeleteConfirm('<%~ slug %>','<%~ it.esc(site.name) %>')">
+            Del
+          </button>
+        </div>
+      </div>
+
+      <div class="site-url"><%~ it.esc(site.url) %></div>
+
+      <div class="feed-url-row">
+        <a class="feed-url-text"
+           href="http://localhost:4000/feeds/<%~ slug %>.xml"
+           target="_blank" title="Open feed in browser">
+          http://localhost:4000/feeds/<%~ slug %>.xml
+        </a>
+        <button class="copy-btn" title="Copy feed URL"
+          onclick="copyFeed('http://localhost:4000/feeds/<%~ slug %>.xml', this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+        </button>
+        <button class="copy-btn" title="Browse feed items"
+          onclick="openFeedItems('<%~ slug %>','<%~ it.esc(site.name) %>')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="8"  y1="6"  x2="21" y2="6"/>
+            <line x1="8"  y1="12" x2="21" y2="12"/>
+            <line x1="8"  y1="18" x2="21" y2="18"/>
+            <line x1="3"  y1="6"  x2="3.01" y2="6"/>
+            <line x1="3"  y1="12" x2="3.01" y2="12"/>
+            <line x1="3"  y1="18" x2="3.01" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="site-meta">
+        <% if (!isEnabled) { %>
+          <span class="badge badge-off" id="status-<%~ slug %>">Disabled</span>
+        <% } else if (isReady) { %>
+          <span class="badge badge-ok" id="status-<%~ slug %>">● Ready</span>
+        <% } else { %>
+          <span class="badge badge-wait" id="status-<%~ slug %>">◌ Pending</span>
+        <% } %>
+
+        <span class="badge badge-off">⏱ <%= site.pollIntervalMinutes %> min</span>
+
+        <% if (site.useVision) { %>
+          <span class="badge badge-queued">👁 Vision</span>
+        <% } else if (site.useJsBrowser) { %>
+          <span class="badge badge-wait">🌐 JS Browser</span>
+        <% } else { %>
+          <span class="badge badge-off">📝 Text</span>
+        <% } %>
+
+        <% if (site.requireUrlDate && site.requireUrlDate !== 'false') { %>
+          <span class="badge badge-wait">📅 <%~ it.esc(site.requireUrlDate) %></span>
+        <% } %>
+
+        <% if (site.timezone) { %>
+          <span class="badge badge-off">🕐 <%~ it.esc(site.timezone) %></span>
+        <% } %>
+
+        <span class="badge badge-off" id="count-<%~ slug %>" data-slug="<%~ slug %>">
+          📦 <%= stats.stored.toLocaleString() %> items
+        </span>
+
+        <label class="toggle-wrap" style="margin-left:auto">
+          <span class="toggle-label" style="font-size:.75rem;color:var(--muted)">
+            <%= isEnabled ? 'Enabled' : 'Disabled' %>
+          </span>
+          <label class="toggle">
+            <input type="checkbox" <%= isEnabled ? 'checked' : '' %>
+              onchange="toggleSite('<%~ slug %>', this.checked)"/>
+            <span class="toggle-slider"></span>
+          </label>
+        </label>
+      </div>
+
+      <% if (isEnabled) { %>
+      <div class="next-poll-row">
+        <span class="next-poll-label" id="next-poll-<%~ slug %>">Next poll: —</span>
+      </div>
+      <% } %>
+    </div>
+    <% } %>
+  </div>
+
+  <% if (it.sites.length === 0) { %>
+  <div class="empty-state">
+    <div class="icon">🌐</div>
+    <p>No sites yet.<br/>Tap <strong>+</strong> to add your first RSS source.</p>
+  </div>
+  <% } %>
+
+</div>

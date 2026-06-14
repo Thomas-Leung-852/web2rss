@@ -1,0 +1,154 @@
+<%
+/*
+ * FILE: public/partials/_about-tab.eta
+ * INCLUDED BY: public/index.eta
+ *
+ * PURPOSE:
+ *   Static About tab panel. No `it.*` data dependencies —
+ *   all content is hardcoded. Developer updates APP_VERSION
+ *   constant below on each release.
+ *
+ * VERSION CONSTANT:
+ *   Update APP_VERSION string for every release.
+ *   No server-side changes needed — this partial is the
+ *   single source of truth for the displayed version number.
+ */
+%>
+
+<!-- ── ABOUT TAB ──────────────────────────────────────────── -->
+<section id="tab-about" class="tab">
+
+  <script>
+    /* Version constant — update this string on every release */
+    const APP_VERSION = 'v1.0.0';
+    document.addEventListener('DOMContentLoaded', function () {
+      var el = document.getElementById('about-version');
+      if (el) el.textContent = APP_VERSION;
+    });
+  </script>
+
+  <div class="about-card">
+
+    <!-- App identity -->
+    <div class="about-app-name">Web2Rss</div>
+    <div class="about-version" id="about-version"></div>
+    <p class="about-description">
+      Web2Rss converts any news website without RSS into a live RSS feed,
+      enabling seamless integration with RSS readers and custom feed
+      aggregators like newsLookup.
+    </p>
+
+    <hr class="about-divider"/>
+
+    <!-- Developer -->
+    <div class="about-developer">
+      <img
+        src="https://static.wixstatic.com/media/0d7edc_5d7a96c3002848a28266f464c8c125fe~mv2.jpeg/v1/fill/w_79,h_79,al_c,q_80,usm_0.66_1.00_0.01,enc_avif,quality_auto/2025_Profile_Photo.jpeg"
+        alt="Thomas Leung"
+        class="about-avatar"
+      />
+      <div class="about-developer-info">
+        <div class="about-developer-name">Built by Thomas Leung</div>
+        <div class="about-vibe-credit">Vibe coded with Claude Desktop (Free Tier) — it gave me the freedom to build and experiment like never before.</div>
+        <a
+          href="https://github.com/Thomas-Leung-852"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="about-portfolio-link"
+        >GitHub Profile ↗</a>
+        <a
+          href="https://vneticworkshop.wixsite.com/thomasleungportfolio"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="about-portfolio-link"
+        >View Portfolio ↗</a>
+      </div>
+    </div>
+
+  </div>
+
+</section>
+
+<style>
+  .about-card {
+    max-width: 480px;
+    margin: 2rem auto;
+    padding: 2rem 1.5rem;
+    background: var(--card-bg, #fff);
+    border-radius: 1rem;
+    box-shadow: var(--card-shadow, 0 2px 8px rgba(0,0,0,0.08));
+    text-align: center;
+  }
+
+  .about-app-name {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--accent, #0d6efd);
+    letter-spacing: 0.02em;
+    margin-bottom: 0.25rem;
+  }
+
+  .about-version {
+    font-size: 0.85rem;
+    color: var(--text-muted, #888);
+    margin-bottom: 1rem;
+  }
+
+  .about-description {
+    font-size: 0.95rem;
+    color: #444;
+    line-height: 1.6;
+    margin: 0 auto 1.25rem;
+    max-width: 360px;
+  }
+
+  .about-divider {
+    border: none;
+    border-top: 1px solid var(--border, #e5e5e5);
+    margin: 1.25rem 0;
+  }
+
+  .about-developer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    text-align: left;
+  }
+
+  .about-avatar {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+    border: 2px solid var(--border, #e5e5e5);
+  }
+
+  .about-developer-name {
+    font-size: 1rem;
+    font-weight: 600;
+    color: #222;
+    margin-bottom: 0.35rem;
+  }
+
+  .about-vibe-credit {
+    font-size: 0.78rem;
+    color: #888;
+    font-style: italic;
+    line-height: 1.4;
+    margin-bottom: 0.5rem;
+  }
+
+  .about-portfolio-link {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--accent, #0d6efd);
+    text-decoration: none;
+    margin-bottom: 0.25rem;
+  }
+
+  .about-portfolio-link:hover {
+    text-decoration: underline;
+  }
+</style>

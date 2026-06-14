@@ -1,0 +1,42 @@
+[
+  {
+    "name": "CNN Tech",
+    "url": "https://edition.cnn.com/business/tech",
+    "pollIntervalMinutes": 30,
+    "enabled": true,
+    "useVision": false,
+    "useJsBrowser": true,
+    "requireUrlDate": "YYYY/MM/DD",
+    "timezone": "America/New_York",
+    "createdAt": "2026-06-06T14:29:52.299Z",
+    "priority": 1
+  },
+  {
+    "name": "Hong Kong SCMP - Tech",
+    "url": "https://www.scmp.com/tech?module=oneline_menu_section_int&pgtype=homepage",
+    "pollIntervalMinutes": 60,
+    "enabled": true,
+    "useVision": true,
+    "useJsBrowser": false,
+    "requireUrlDate": "",
+    "timezone": "Asia/Hong_Kong",
+    "createdAt": "2026-06-06T14:49:09.712Z",
+    "priority": 3,
+    "visionMobile": true,
+    "visionViewports": 5
+  },
+  {
+    "name": "HK01",
+    "url": "https://www.hk01.com/zone/1/%E6%B8%AF%E8%81%9E",
+    "pollIntervalMinutes": 30,
+    "enabled": true,
+    "useVision": true,
+    "useJsBrowser": false,
+    "requireUrlDate": "",
+    "timezone": "Asia/Hong_Kong",
+    "createdAt": "2026-06-06T22:09:01.059Z",
+    "priority": 3,
+    "visionMobile": false,
+    "visionViewports": 3
+  }
+]

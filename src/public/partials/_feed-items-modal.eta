@@ -1,0 +1,114 @@
+<%
+/*
+ * PARTIAL: partials/_feed-items-modal.eta
+ * RENDERED BY: lib/template.js → renderPage() → included in index.eta
+ *
+ * PURPOSE:
+ *   Renders the Feed Items Editor overlay (#feedItemsModal) — a
+ *   bottom-sheet panel that lists stored RSS items for a site with
+ *   pagination, inline date editing, and per-item delete.
+ *
+ * DATA AVAILABLE (from `it`):
+ *   None — this partial has no server-side data dependencies.
+ *   All content is populated at runtime by feed-items-editor.js.
+ *
+ * JS FUNCTIONS THAT DRIVE THIS PARTIAL (all in feed-items-editor.js):
+ *   openFeedItems(slug, siteName)  — opens panel and loads page 1
+ *   closeFeedItems()               — hides overlay
+ *   fiePrevPage()                  — navigate to previous page
+ *   fieNextPage()                  — navigate to next page
+ *
+ * DOM IDS (do not rename without updating feed-items-editor.js):
+ *   #feedItemsModal   — overlay root
+ *   #fieTitle         — site name heading
+ *   #fieSubtitle      — "N items · page X of Y"
+ *   #fieList          — scrollable item rows container
+ *   #fieDupBtn        — duplicate filter toggle button
+ *   #fieThumbBtn      — thumbnail show/hide toggle button
+ *   #fiePrevBtn       — previous page button
+ *   #fieNextBtn       — next page button
+ *   #fiePageInfo      — "X / Y" page counter label
+ *
+ * GOTCHAS:
+ *   1. z-index 55 — sits above #siteModal (50) and below #confirmOverlay (60).
+ *      Item delete reuses #confirmOverlay from _modal.eta.
+ *   2. Must be included AFTER _modal.eta in index.eta so that
+ *      #confirmOverlay is already in the DOM when feed-items-editor.js
+ *      tries to reuse it.
+ *   3. The close button uses position:absolute inside .fie-panel which
+ *      is position:relative — do not remove position from .fie-panel.
+ */
+%>
+
+<!-- ── FEED ITEMS EDITOR OVERLAY ───────────────────────────── -->
+<div class="fie-overlay hidden" id="feedItemsModal">
+  <div class="fie-panel" style="position:relative">
+
+    <div class="fie-handle"></div>
+
+    <!-- Header -->
+    <div class="fie-header">
+      <div class="fie-title"  id="fieTitle">Feed Items</div>
+      <div class="fie-subtitle" id="fieSubtitle"></div>
+    </div>
+
+    <!-- Close button (absolute, top-right of panel) -->
+    <button class="fie-close" onclick="closeFeedItems()" title="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+        <line x1="18" y1="6" x2="6" y2="18"/>
+        <line x1="6"  y1="6" x2="18" y2="18"/>
+      </svg>
+    </button>
+
+    <!-- Filter bar -->
+    <div class="fie-filter-bar">
+      <div class="fie-search-wrap">
+        <span class="fie-search-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </span>
+        <input type="search"
+               class="fie-search-input"
+               id="fieSearchInput"
+               placeholder="Search titles…"
+               oninput="fieOnSearch()"/>
+      </div>
+      <button class="fie-dup-btn" id="fieDupBtn" onclick="fieToggleDup()" title="Show duplicate titles">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <rect x="9" y="9" width="13" height="13" rx="2"/>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg>
+        Dup
+      </button>
+      <button class="fie-dup-btn" id="fieThumbBtn" onclick="fieToggleThumbs()" title="Show / hide thumbnails">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <path d="M3 9h18M9 21V9"/>
+        </svg>
+        Thumb
+      </button>
+    </div>
+
+    <!-- Scrollable item list -->
+    <div class="fie-list" id="fieList"></div>
+
+    <!-- Pagination bar -->
+    <div class="fie-pagination" id="fiePagination">
+      <button class="fie-page-btn" id="fiePrevBtn" onclick="fiePrevPage()" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <polyline points="15 18 9 12 15 6"/>
+        </svg>
+        Prev
+      </button>
+      <span class="fie-page-info" id="fiePageInfo">— / —</span>
+      <button class="fie-page-btn" id="fieNextBtn" onclick="fieNextPage()" disabled>
+        Next
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </button>
+    </div>
+
+  </div>
+</div>

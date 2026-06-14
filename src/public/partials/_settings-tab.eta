@@ -1,0 +1,124 @@
+<%
+/*
+ * PARTIAL: _settings-tab.eta
+ * RENDERED BY: lib/template.js → renderPage() → included in index.eta
+ *
+ * PURPOSE:
+ *   Renders the Settings tab — two cards (Feed Settings, Poll Queue)
+ *   and a Save button. All selects/sliders are pre-selected from
+ *   server-side data; saving is handled by saveSettings() in app.js.
+ *
+ * DATA AVAILABLE (from `it`):
+ *   it.settings — live values from app_setting.json, shape:
+ *     { publishWindow, pollIntervalMinutes, retryCount, timeoutMinutes,
+ *       visionMobileDevice, showFeedThumbnails }
+ *   it.windowLabels — object mapping value → display label, e.g.:
+ *     { "1w": "1 Week", "2w": "2 Weeks", "1m": "1 Month", ... }
+ *   it.knownDevices — string[] of Puppeteer KnownDevices keys.
+ *     Pass from lib/template.js: import { KNOWN_DEVICES } from './settings.js'
+ *     and add knownDevices: KNOWN_DEVICES to the renderPage() data object.
+ *
+ * GOTCHAS:
+ *   1. windowLabels order matters — it renders in Object.entries() order.
+ *      If you need a different display order, change it in lib/template.js,
+ *      not here.
+ *   2. The pollInterval slider id="pollInterval" and its display
+ *      id="pollDisplay" are read by saveSettings() in app.js.
+ *      Do NOT rename these ids.
+ *   3. retryCount options are hardcoded [0,1,2] — max is enforced
+ *      server-side in lib/settings.js. If the range changes, update both.
+ *   4. timeoutMinutes options are hardcoded [2,3,4,5,10,15,30].
+ *      Same rule — server-side validation is the source of truth.
+ *   5. saveSettings() in app.js POSTs to /api/settings and shows a toast.
+ *      There is no page reload after save — settings are applied live
+ *      server-side. The UI reflects the new values on next full page load.
+ */
+%>
+
+<!-- ══ SETTINGS TAB ═══════════════════════════════════════ -->
+<div class="tab" id="tab-settings">
+
+  <div class="card">
+    <div class="card-title">Feed Settings</div>
+
+    <div class="form-group">
+      <label for="publishWindow">Publish Window</label>
+      <select id="publishWindow">
+        <% for (const [v, l] of Object.entries(it.windowLabels)) { %>
+          <option value="<%~ v %>" <%= v === it.settings.publishWindow ? 'selected' : '' %>><%~ l %></option>
+        <% } %>
+      </select>
+      <p class="hint">How far back the JSON history is rendered into the XML feed.
+        JSON store always retains <code>365 days / 5 000 items</code>.</p>
+    </div>
+
+    <div class="form-group">
+      <label>Default Poll Interval (new sites)</label>
+      <div class="slider-display" id="pollDisplay"><%= it.settings.pollIntervalMinutes %> min</div>
+      <input type="range" id="pollInterval"
+             min="30" max="1440" step="30" value="<%= it.settings.pollIntervalMinutes %>"
+             oninput="document.getElementById('pollDisplay').textContent=this.value+' min'"/>
+      <div class="slider-labels"><span>30 min</span><span>24 hr</span></div>
+      <p class="hint">Used as the default when adding a new site. Each site can override this.</p>
+    </div>
+
+    <div class="form-group">
+      <label for="showFeedThumbnails">Feed Item Thumbnails</label>
+      <select id="showFeedThumbnails">
+        <option value="true"  <%= it.settings.showFeedThumbnails !== false ? 'selected' : '' %>>Enabled</option>
+        <option value="false" <%= it.settings.showFeedThumbnails === false  ? 'selected' : '' %>>Disabled</option>
+      </select>
+      <p class="hint">Show article thumbnail images in the Feed Items Editor. Can also be toggled per session inside the editor.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Poll Queue</div>
+
+    <div class="form-group">
+      <label for="retryCount">Retry Count (0 – 2)</label>
+      <select id="retryCount">
+        <% for (const n of [0, 1, 2]) { %>
+          <option value="<%= n %>" <%= n === it.settings.retryCount ? 'selected' : '' %>>
+            <%= n %> <%= n===0 ? '(no retry)' : n===1 ? 'retry' : 'retries' %>
+          </option>
+        <% } %>
+      </select>
+      <p class="hint">How many times to retry a failed poll attempt before giving up.</p>
+    </div>
+
+    <div class="form-group">
+      <label for="timeoutMinutes">Timeout per Attempt (2 – 30 min)</label>
+      <select id="timeoutMinutes">
+        <% for (const n of [2, 3, 4, 5, 10, 15, 30]) { %>
+          <option value="<%= n %>" <%= n === it.settings.timeoutMinutes ? 'selected' : '' %>><%= n %> minutes</option>
+        <% } %>
+      </select>
+      <p class="hint">If no response within this time, the attempt is marked as failed.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Vision Settings</div>
+
+    <div class="form-group">
+      <label for="visionMobileDevice">Mobile Device (Puppeteer emulation)</label>
+      <select id="visionMobileDevice">
+        <% for (const d of it.knownDevices) { %>
+          <option value="<%~ d %>" <%= d === it.settings.visionMobileDevice ? 'selected' : '' %>><%~ d %></option>
+        <% } %>
+      </select>
+      <p class="hint">Puppeteer <code>KnownDevices</code> key used when a site's vision mode is set to Mobile.
+        Default: <code>iPhone 15 Pro</code>.</p>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" onclick="saveSettings()">Save &amp; Apply</button>
+
+  <p class="hint" style="text-align:center; margin-top:1.25rem;">
+    <a href="/feeds" style="color:var(--accent)">Feed index</a> ·
+    <a href="/health" style="color:var(--accent)">Health check</a> ·
+    <a href="/error.log" style="color:var(--accent)" target="_blank">error.log ↗</a>
+  </p>
+
+</div>

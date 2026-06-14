@@ -1,0 +1,185 @@
+<%
+/*
+ * PARTIAL: _modal.eta
+ * RENDERED BY: lib/template.js → renderPage() → included in index.eta
+ *
+ * PURPOSE:
+ *   Three overlay elements rendered once and reused by JS:
+ *   1. #siteModal      — Add / Edit site bottom sheet
+ *   2. #confirmOverlay — Delete confirmation dialog
+ *   3. #toast          — Transient feedback toast
+ *
+ * DATA AVAILABLE (from `it`):
+ *   it.settings.pollIntervalMinutes — used to seed the poll interval
+ *     slider initial display value and input value on first render.
+ *     JS overrides these when opening Add or Edit modal.
+ *   it.timezones — array of { value, label } for the timezone select.
+ *     Sourced from lib/template.js. Order = display order.
+ *
+ * JS FUNCTIONS THAT DRIVE THIS PARTIAL (all in app.js):
+ *   openAddModal()                          — resets and opens #siteModal
+ *   openEditModal(slug,url,interval,        — populates and opens #siteModal
+ *     useVision,timezone,useJsBrowser,
+ *     requireUrlDate,priority,visionMobile)
+ *   closeModal()                            — hides #siteModal
+ *   onVisionChange()                        — toggles #jsBrowserGroup and #visionMobileGroup visibility
+ *   validateNameField()                     — inline name validation
+ *   clearSpaResult()                        — clears #spaResult banner
+ *   testSiteUrl()                           — calls POST /api/sites/test
+ *   submitSite()                            — POST or PATCH site
+ *   openDeleteConfirm(slug, name)           — populates and opens #confirmOverlay
+ *   closeConfirm()                          — hides #confirmOverlay
+ *   confirmDelete()                         — DELETE site
+ *   showToast(msg, type)                    — shows #toast
+ *
+ * GOTCHAS:
+ *   1. #nameGroup is hidden (display:none) in Edit mode by openEditModal().
+ *      Do NOT remove id="nameGroup" — JS toggles it.
+ *   2. #jsBrowserGroup is hidden when useVision is checked, via onVisionChange().
+ *      Do NOT remove id="jsBrowserGroup".
+ *   3. The poll interval slider seeds from it.settings.pollIntervalMinutes
+ *      at page-load. openAddModal() and openEditModal() in app.js override
+ *      both the input value and the display span at runtime — the server
+ *      value here is just the initial render, not the source of truth at runtime.
+ *   4. requireUrlDate options are static HTML (no Eta loop) — values must
+ *      stay in sync with the pattern strings checked in lib/scraper.js.
+ *   5. siteTimezone uses <%~ tz.value %> and <%~ tz.label %> (raw output)
+ *      because lib/template.js pre-sanitises the timezone list.
+ *      If you ever add user-supplied timezone entries, switch to it.esc().
+ *   6. #toast, #confirmOverlay, and #siteModal must remain at the top level
+ *      of <body> (not nested inside .tab divs) so z-index stacking works.
+ */
+%>
+
+<!-- ── ADD / EDIT MODAL ────────────────────────────────────── -->
+<div class="modal-overlay hidden" id="siteModal">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="modalTitle">Add Site</div>
+
+    <div class="form-group" id="nameGroup">
+      <label for="siteName">Site Name <span style="color:var(--danger)">*</span></label>
+      <input type="text" id="siteName" placeholder="e.g. CNN World"
+             maxlength="60" oninput="validateNameField()"/>
+      <p class="hint" id="nameHint">Used as filename — cannot be changed later.
+        No special characters: <code>/ \ : * ? " &lt; &gt; |</code></p>
+    </div>
+
+    <div class="form-group">
+      <label for="siteUrl">URL <span style="color:var(--danger)">*</span></label>
+      <input type="url" id="siteUrl" placeholder="https://example.com/news"
+             oninput="clearSpaResult()"/>
+      <div class="spa-test-row">
+        <button type="button" class="btn-test" id="btnTestUrl" onclick="testSiteUrl()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          Test URL
+        </button>
+        <div class="spa-result" id="spaResult"></div>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>Poll Interval</label>
+      <div class="slider-display" id="siteIntervalDisplay"><%= it.settings.pollIntervalMinutes %> min</div>
+      <input type="range" id="siteInterval"
+             min="30" max="1440" step="30" value="<%= it.settings.pollIntervalMinutes %>"
+             oninput="document.getElementById('siteIntervalDisplay').textContent=this.value+' min'"/>
+      <div class="slider-labels"><span>30 min</span><span>24 hr</span></div>
+    </div>
+
+    <div class="form-group">
+      <label class="check-row" for="pollNow">
+        <input type="checkbox" id="pollNow"/>
+        <span>Add to poll queue immediately after saving</span>
+      </label>
+    </div>
+
+    <div class="form-group">
+      <label class="check-row" for="useVision">
+        <input type="checkbox" id="useVision" onchange="onVisionChange()"/>
+        <span>Use vision mode <span style="color:var(--muted);font-size:.78rem">(screenshot + image AI — for JS-rendered sites)</span></span>
+      </label>
+    </div>
+
+    <div class="form-group" id="visionMobileGroup" style="display:none">
+      <label>Puppeteer mode</label>
+      <div class="radio-row">
+        <label class="radio-option">
+          <input type="radio" name="visionMobile" id="visionMobileDesktop" value="desktop" checked/>
+          <span>🖥 Desktop</span>
+        </label>
+        <label class="radio-option">
+          <input type="radio" name="visionMobile" id="visionMobileMobile" value="mobile"/>
+          <span>📱 Mobile</span>
+        </label>
+      </div>
+      <p class="hint">Desktop: 3 viewports · Mobile: 5 viewports. Mobile device configured in Settings.</p>
+    </div>
+
+    <div class="form-group" id="jsBrowserGroup">
+      <label class="check-row" for="useJsBrowser">
+        <input type="checkbox" id="useJsBrowser"/>
+        <span>Use JS browser <span style="color:var(--muted);font-size:.78rem">(Puppeteer render + text AI — JS sites without vision)</span></span>
+      </label>
+    </div>
+
+    <div class="form-group" id="requireUrlDateGroup">
+      <label for="requireUrlDate">Require date in URL</label>
+      <select id="requireUrlDate">
+        <option value="">Off — accept all article URLs</option>
+        <option value="YYYY/MM/DD">/YYYY/MM/DD/ — e.g. /2026/05/23/ (CNN, BBC)</option>
+        <option value="YYYY/M/D">/YYYY/M/D/ — e.g. /2026/5/5/ (Al Jazeera)</option>
+        <option value="YYYY/MM">/YYYY/MM/ — e.g. /2026/05/</option>
+        <option value="YYYY">/YYYY/ — e.g. /2026/</option>
+        <option value="DD-Mon-YYYY">/DD-Mon-YYYY/ — e.g. /23-may-2026/</option>
+        <option value="any">Any date segment — widest filter</option>
+      </select>
+      <p class="hint">Only keep links whose URL contains a matching date pattern. Filters nav/category noise.</p>
+    </div>
+
+    <div class="form-group">
+      <label for="siteTimezone">Site Timezone</label>
+      <select id="siteTimezone">
+        <% for (const tz of it.timezones) { %>
+          <option value="<%~ tz.value %>"><%~ tz.label %></option>
+        <% } %>
+      </select>
+      <p class="hint">Used to determine which articles are "today". Match this to the news site's local timezone.</p>
+    </div>
+
+    <div class="form-group" id="priorityGroup" style="display:none">
+      <label for="sitePriority">Priority</label>
+      <select id="sitePriority">
+        <option value="1">🔴 Very High</option>
+        <option value="2">🟠 High</option>
+        <option value="3" selected>⚪ Normal</option>
+        <option value="4">🔘 Low</option>
+        <option value="5">💤 Can Wait</option>
+      </select>
+      <p class="hint">Determines poll queue order. Higher priority sites are polled first.</p>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" style="margin-top:0" onclick="submitSite()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── CONFIRM DELETE ──────────────────────────────────────── -->
+<div class="confirm-overlay hidden" id="confirmOverlay">
+  <div class="confirm-box">
+    <div class="confirm-icon">🗑️</div>
+    <div class="confirm-title">Delete Site?</div>
+    <div class="confirm-msg" id="confirmMsg"></div>
+    <div class="confirm-actions">
+      <button class="btn btn-ghost" onclick="closeConfirm()">Cancel</button>
+      <button class="btn btn-danger-ghost" onclick="confirmDelete()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── TOAST ───────────────────────────────────────────────── -->
+<div class="toast" id="toast"></div>
