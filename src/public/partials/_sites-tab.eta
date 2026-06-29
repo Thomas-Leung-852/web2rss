@@ -62,8 +62,9 @@
          const stats     = it.feedStats[slug] || { ready: false, stored: 0 };
          const isEnabled = site.enabled;
          const isReady   = stats.ready;
+         const interval  = parseInt(site.pollIntervalMinutes, 10) || 60;
     %>
-    <div class="site-card <%= isEnabled ? '' : 'disabled' %>" data-enabled="<%= isEnabled ? 'true' : 'false' %>">
+    <div class="site-card <%= isEnabled ? '' : 'disabled' %>" data-enabled="<%= isEnabled ? 'true' : 'false' %>" data-slug="<%~ slug %>">
       <div class="site-card-header">
         <div class="site-name"><%~ it.esc(site.name) %></div>
         <div class="site-actions">
@@ -74,7 +75,7 @@
             </span>
           <% } %>
           <button class="btn btn-ghost btn-sm"
-            onclick="openEditModal('<%~ slug %>','<%~ it.esc(site.url) %>',<%= site.pollIntervalMinutes %>,<%= site.useVision ? 'true' : 'false' %>,'<%~ it.esc(site.timezone || '') %>',<%= site.useJsBrowser ? 'true' : 'false' %>,'<%~ it.esc(site.requireUrlDate || '') %>',<%= site.priority || 3 %>,<%= site.visionMobile ? 'true' : 'false' %>)">
+            onclick="openEditModal('<%~ slug %>','<%~ it.esc(site.url) %>',<%= interval %>,<%= site.useVision ? 'true' : 'false' %>,'<%~ it.esc(site.timezone || '') %>',<%= site.useJsBrowser ? 'true' : 'false' %>,'<%~ it.esc(site.requireUrlDate || '') %>',<%= site.priority || 3 %>,<%= site.visionMobile ? 'true' : 'false' %>)">
             Edit
           </button>
           <button class="btn btn-danger-ghost btn-sm"
@@ -121,7 +122,7 @@
           <span class="badge badge-wait" id="status-<%~ slug %>">◌ Pending</span>
         <% } %>
 
-        <span class="badge badge-off">⏱ <%= site.pollIntervalMinutes %> min</span>
+        <span class="badge badge-off">⏱ <%= interval %> min</span>
 
         <% if (site.useVision) { %>
           <span class="badge badge-queued">👁 Vision</span>

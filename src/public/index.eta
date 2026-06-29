@@ -108,9 +108,17 @@
 <%~ include('partials/_feed-items-modal') %>
 
 <!-- ── BOOT: seed server values for app.js / feed-items-editor.js ── -->
+<!-- SECURITY: raw Eta output tags are NOT HTML-escaped. Values in a script block
+     must be JS-safe. Numeric values are cast with Number() and booleans with an
+     explicit === comparison — the only possible outputs are a finite integer or
+     true / false, never an arbitrary string.
+     If a string value ever needs to be seeded here, use JSON.stringify() wrapped
+     in unicode-escape replaces to prevent closing-script-tag injection:
+       JSON.stringify(String(val)).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026')
+     (Do NOT put live Eta tags inside HTML comments — Eta will execute them.) -->
 <script>
-  window.DEFAULT_POLL_INTERVAL  = <%= it.settings.pollIntervalMinutes %>;
-  window.SHOW_FEED_THUMBNAILS   = <%= it.settings.showFeedThumbnails !== false %>;
+  window.DEFAULT_POLL_INTERVAL  = <%= Number(it.settings.pollIntervalMinutes) || 30 %>;
+  window.SHOW_FEED_THUMBNAILS   = <%= it.settings.showFeedThumbnails === true %>;
 </script>
 <script src="/js/app.js"></script>
 <script src="/js/feed-items-editor.js"></script>

@@ -63,17 +63,24 @@
     <!-- Filter bar -->
     <div class="fie-filter-bar">
       <div class="fie-search-wrap">
-        <span class="fie-search-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-        </span>
-        <input type="search"
+        <input type="text"
                class="fie-search-input"
                id="fieSearchInput"
                placeholder="Search titles…"
                oninput="fieOnSearch()"/>
+        <button class="fie-clear-btn" id="fieClearBtn"
+                onclick="fieClearSearch()" title="Clear search"
+                style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6"  y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>
+      <button class="fie-case-btn" id="fieCaseBtn"
+              onclick="fieToggleCase()" title="Case sensitive search">
+        <span class="fie-case-label">Aa</span>
+      </button>
       <button class="fie-dup-btn" id="fieDupBtn" onclick="fieToggleDup()" title="Show duplicate titles">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <rect x="9" y="9" width="13" height="13" rx="2"/>

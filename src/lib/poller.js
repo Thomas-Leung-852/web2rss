@@ -18,10 +18,13 @@ import { loadSettings }          from './settings.js';
 import { loadSites }             from './sites.js';
 import { toSlug, canonicalUrl,
          makeGuid, readPageHash,
-         savePageHash }          from './sites.js';
+         savePageHash,
+         readViewportHashes,
+         saveViewportHashes }   from './sites.js';
 import { loadStore, saveStore }  from './store.js';
 import { regenerateXml }         from './rss.js';
 import { logError }              from './errorLog.js';
+import { PRIORITY_DEFAULT }      from '../config.js';
 import { applyIgnoreList }       from './ai.js';
 import { scrapeArticleLinks,
          extractLeadImage }       from './scraper.js';
@@ -31,6 +34,39 @@ import { screenshotPage,
          fetchRenderedText }     from './vision.js';
 
 const hashStr = (s) => createHash('sha256').update(s).digest('hex');
+
+// ── SSRF guard ────────────────────────────────────────────────────────────────
+// Blocks requests to private/loopback/link-local IP ranges and non-HTTP schemes.
+// Applied before every outbound fetch: site page polls and article image fetches.
+//
+// Blocked ranges:
+//   Loopback        127.0.0.0/8
+//   Private A       10.0.0.0/8
+//   Private B       172.16.0.0/12
+//   Private C       192.168.0.0/16
+//   Link-local      169.254.0.0/16  ← AWS/GCP/Azure metadata endpoint
+//   IPv6 loopback   ::1
+//   IPv6 link-local fe80::/10
+
+const PRIVATE_IP_RE = /^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.|0\.|::1$|fe80:)/i;
+
+const assertSafeUrl = (rawUrl) => {
+  let parsed;
+  try { parsed = new URL(rawUrl); } catch {
+    throw new Error(`SSRF block: invalid URL — ${rawUrl}`);
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new Error(`SSRF block: disallowed scheme "${parsed.protocol}" in ${rawUrl}`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (PRIVATE_IP_RE.test(host)) {
+    throw new Error(`SSRF block: private/reserved host "${host}" in ${rawUrl}`);
+  }
+  // Reject bare 'localhost' regardless of case
+  if (host === 'localhost') {
+    throw new Error(`SSRF block: localhost disallowed in ${rawUrl}`);
+  }
+};
 
 /**
  * Score a title by how human-readable it is. Higher = better.
@@ -58,6 +94,7 @@ const titleQualityScore = (title) => {
  */
 const fetchLeadImage = async (articleUrl) => {
   try {
+    assertSafeUrl(articleUrl);
     const res = await axios.get(articleUrl, {
       timeout: 10_000,
       headers: {
@@ -97,15 +134,28 @@ export const pollSite = async (site) => {
   const timeoutMs   = settings.timeoutMinutes * 60_000;
 
   if (site.useVision) {
-    // ── VISION PATH — unchanged ───────────────────────────────────────────────
+    // ── VISION PATH ───────────────────────────────────────────────────────────
     console.log(`[poll:vision] ${site.name} — rendering ${site.url}`);
-    let screenshots, domLinks;
+    assertSafeUrl(site.url);
+
+    // Load per-viewport hashes from previous poll for early-abort comparison.
+    const storedHashes = readViewportHashes(site);
+
+    let screenshots, domLinks, viewportHashes, noChange;
     try {
-      ({ screenshots, domLinks } = await screenshotPage(site.url, timeoutMs, site, settings));
+      ({ screenshots, domLinks, viewportHashes, noChange } =
+        await screenshotPage(site.url, timeoutMs, site, settings, storedHashes));
     } catch (err) {
       throw new Error(`Screenshot failed: ${err.message}`);
     }
 
+    // Per-viewport hash match — all viewports identical to previous poll
+    if (noChange) {
+      console.log(`[poll:vision] ${site.name} — no change (viewport hash match).`);
+      return;
+    }
+
+    // Fallback combined hash check (handles legacy single-hash .txt files)
     const pageHash = hashStr(screenshots.map(s => s.data).join(''));
     if (pageHash === readPageHash(site)) {
       console.log(`[poll:vision] ${site.name} — no change.`);
@@ -114,6 +164,10 @@ export const pollSite = async (site) => {
 
     const allVisionItems = [];
     for (let i = 0; i < screenshots.length; i++) {
+      if (!screenshots[i].changed) {
+        console.log(`[poll:vision] ${site.name} — viewport ${i+1}/${screenshots.length} unchanged — skipped`);
+        continue;
+      }
       console.log(`[poll:vision] ${site.name} — processing viewport ${i+1}/${screenshots.length}`);
       const items = await extractItemsWithVision(screenshots[i], site.url, timeoutMs);
       console.log(`[poll:vision] ${site.name} — viewport ${i+1} returned ${items.length} item(s)`);
@@ -122,38 +176,46 @@ export const pollSite = async (site) => {
     }
 
     console.log(`[poll:vision] ${site.name} — total vision items: ${allVisionItems.length}`);
-    if (allVisionItems.length === 0) { savePageHash(site, pageHash); return; }
+    if (allVisionItems.length === 0) { savePageHash(site, pageHash); saveViewportHashes(site, viewportHashes); return; }
 
     const rawItems = matchVisionItemsToLinks(allVisionItems, domLinks);
     console.log(`[poll:vision] ${site.name} — after URL match: ${rawItems.length} item(s)`);
     if (rawItems.length === 0) {
       console.log(`[poll:vision] ${site.name} — 0 items matched to URLs.`);
       savePageHash(site, pageHash);
+      saveViewportHashes(site, viewportHashes);
       return;
     }
-
-    const allowed = await applyIgnoreList(rawItems, timeoutMs);
-    console.log(`[poll:vision] ${site.name} — after ignore filter: ${allowed.length} item(s)`);
-    if (allowed.length === 0) { savePageHash(site, pageHash); return; }
 
     // Within-batch dedup: multiple scraped items may share the same canonical URL
     // (e.g. article card + photographer credit, or UTM-variant links).
     // Keep only the most human-readable title per canonical URL.
     const bestByUrl = new Map();
-    for (const item of allowed) {
+    for (const item of rawItems) {
       const key  = canonicalUrl(item.url);
       const prev = bestByUrl.get(key);
       if (!prev || titleQualityScore(item.title) > titleQualityScore(prev.title)) {
         bestByUrl.set(key, item);
       }
     }
-    const dedupedAllowed = [...bestByUrl.values()];
-    console.log(`[poll:vision] ${site.name} — after url dedup: ${dedupedAllowed.length} item(s)`);
+    const dedupedRaw = [...bestByUrl.values()];
+    console.log(`[poll:vision] ${site.name} — after url dedup: ${dedupedRaw.length} item(s)`);
 
+    // Pre-filter against guidSet before the AI call — items already in the store
+    // have already been classified; re-sending them to the AI on every poll is
+    // redundant and wastes AI call cost proportional to store size.
     const { items: stored, guidSet } = loadStore(site);
+    const genuinelyNew = dedupedRaw.filter(item => !guidSet.has(makeGuid(canonicalUrl(item.url))));
+    console.log(`[poll:vision] ${site.name} — ${genuinelyNew.length} new (not yet in store) — sending to AI`);
+    if (genuinelyNew.length === 0) { savePageHash(site, pageHash); saveViewportHashes(site, viewportHashes); return; }
+
+    const allowed = await applyIgnoreList(genuinelyNew, timeoutMs);
+    console.log(`[poll:vision] ${site.name} — after ignore filter: ${allowed.length} item(s)`);
+    if (allowed.length === 0) { savePageHash(site, pageHash); saveViewportHashes(site, viewportHashes); return; }
+
     const now = new Date().toISOString();
     let added = 0;
-    for (const item of dedupedAllowed) {
+    for (const item of allowed) {
       const canonical = canonicalUrl(item.url);
       const guid      = makeGuid(canonical);
       if (guidSet.has(guid)) continue;
@@ -172,9 +234,10 @@ export const pollSite = async (site) => {
       guidSet.add(guid);
       added++;
     }
-    if (added === 0) { savePageHash(site, pageHash); return; }
+    if (added === 0) { savePageHash(site, pageHash); saveViewportHashes(site, viewportHashes); return; }
     saveStore(site, stored);
     savePageHash(site, pageHash);
+    saveViewportHashes(site, viewportHashes);
     regenerateXml(site);
     console.log(`[poll:vision] ${site.name} — +${added} new items.`);
 
@@ -186,9 +249,11 @@ export const pollSite = async (site) => {
     let pageText;
     try {
       if (site.useJsBrowser) {
+        assertSafeUrl(site.url);
         // fetchRenderedText returns markdown: [title](href) lines
         pageText = await fetchRenderedText(site.url, timeoutMs);
       } else {
+        assertSafeUrl(site.url);
         const res = await axios.get(site.url, {
           timeout: timeoutMs,
           headers: {
@@ -219,29 +284,36 @@ export const pollSite = async (site) => {
     }
     console.log(`[poll] ${site.name} — scraped ${rawItems.length} candidates`);
 
-    // applyIgnoreList: single AI call for content-type filtering (video/podcast/etc).
-    // Not chunked — payload is a flat list of titles, completes in seconds on CPU.
-    const allowed = await applyIgnoreList(rawItems, timeoutMs);
-    if (allowed.length === 0) { savePageHash(site, pageHash); return; }
-
     // Within-batch dedup: multiple scraped items may share the same canonical URL
     // (e.g. article card + photographer credit, or UTM-variant links).
     // Keep only the most human-readable title per canonical URL.
     const bestByUrl = new Map();
-    for (const item of allowed) {
+    for (const item of rawItems) {
       const key  = canonicalUrl(item.url);
       const prev = bestByUrl.get(key);
       if (!prev || titleQualityScore(item.title) > titleQualityScore(prev.title)) {
         bestByUrl.set(key, item);
       }
     }
-    const dedupedAllowed = [...bestByUrl.values()];
-    console.log(`[poll] ${site.name} — after url dedup: ${dedupedAllowed.length} item(s)`);
+    const dedupedRaw = [...bestByUrl.values()];
+    console.log(`[poll] ${site.name} — after url dedup: ${dedupedRaw.length} item(s)`);
 
+    // Pre-filter against guidSet before the AI call — items already in the store
+    // have already been classified; re-sending them to the AI on every poll is
+    // redundant and wastes AI call cost proportional to store size.
     const { items: stored, guidSet } = loadStore(site);
+    const genuinelyNew = dedupedRaw.filter(item => !guidSet.has(makeGuid(canonicalUrl(item.url))));
+    console.log(`[poll] ${site.name} — ${genuinelyNew.length} new (not yet in store) — sending to AI`);
+    if (genuinelyNew.length === 0) { savePageHash(site, pageHash); return; }
+
+    // applyIgnoreList: single AI call for content-type filtering (video/podcast/etc).
+    // Only runs on genuinely new items — already-stored items skip the AI entirely.
+    const allowed = await applyIgnoreList(genuinelyNew, timeoutMs);
+    if (allowed.length === 0) { savePageHash(site, pageHash); return; }
+
     const now = new Date().toISOString();
     let added = 0;
-    for (const item of dedupedAllowed) {
+    for (const item of allowed) {
       const canonical = canonicalUrl(item.url);
       const guid      = makeGuid(canonical);
       if (guidSet.has(guid)) continue;
@@ -273,7 +345,7 @@ export const pollSite = async (site) => {
 export const enqueue = (site) => {
   if (queue.some(q => toSlug(q.site.name) === toSlug(site.name))) return;
   queue.push({ site });
-  queue.sort((a, b) => (a.site.priority || 3) - (b.site.priority || 3));
+  queue.sort((a, b) => (a.site.priority || PRIORITY_DEFAULT) - (b.site.priority || PRIORITY_DEFAULT));
   console.log(`[queue] Enqueued: ${site.name} (${queue.length} pending)`);
   if (!queueRunning) drainQueue();
 };
@@ -281,7 +353,16 @@ export const enqueue = (site) => {
 /** Re-sort the pending queue by priority — call after a priority change.
  *  Safe to call while a poll is running — only affects waiting items. */
 export const rebuildQueue = () => {
-  queue.sort((a, b) => (a.site.priority || 3) - (b.site.priority || 3));
+  // Refresh site objects in the queue from disk so priority changes made via
+  // PATCH /api/sites/:slug are reflected before sorting. Without this, the
+  // queue entries hold a stale snapshot from the previous loadSites() call
+  // and the re-sort has no effect.
+  const latest = loadSites();
+  for (const entry of queue) {
+    const updated = latest.find(s => toSlug(s.name) === toSlug(entry.site.name));
+    if (updated) entry.site = updated;
+  }
+  queue.sort((a, b) => (a.site.priority || PRIORITY_DEFAULT) - (b.site.priority || PRIORITY_DEFAULT));
   console.log(`[queue] Rebuilt queue order (${queue.length} pending)`);
 };
 
@@ -349,6 +430,18 @@ export const unscheduleSite = (slug) => {
     siteTimers.delete(slug);
   }
   nextPollTimes.delete(slug);
+};
+
+/** Remove a site from the pending queue if it is waiting.
+ *  Safe to call while a poll is running — only affects queued (not current) items.
+ *  Does NOT affect the currently-running poll if this site is already being polled. */
+export const dequeue = (slug) => {
+  const before = queue.length;
+  const idx    = queue.findIndex(q => toSlug(q.site.name) === slug);
+  if (idx !== -1) {
+    queue.splice(idx, 1);
+    console.log(`[queue] Dequeued: ${slug} (${before} → ${queue.length} pending)`);
+  }
 };
 
 export const rescheduleAll = () => {

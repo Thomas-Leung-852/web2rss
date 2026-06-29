@@ -57,8 +57,9 @@ const fieState = {
   totalPages   : 1,
   total        : 0,
   loading      : false,
-  filterKeyword: '',
-  filterDup    : false,
+  filterKeyword    : '',
+  filterDup        : false,
+  filterCaseSensitive: false,
   showThumbs   : true,   // S2-4: per-session thumbnail visibility
 };
 
@@ -91,7 +92,10 @@ function openFeedItems(slug, siteName) {
 
   document.getElementById('fieTitle').textContent = siteName + ' — Feed Items';
   document.getElementById('fieSearchInput').value = '';
+  document.getElementById('fieClearBtn').style.display = 'none';
+  document.getElementById('fieCaseBtn').classList.remove('active');
   document.getElementById('fieDupBtn').classList.remove('active');
+  fieState.filterCaseSensitive = false;
   document.getElementById('feedItemsModal').classList.remove('hidden');
 
   // Fetch index + first page in parallel
@@ -147,11 +151,33 @@ async function fieFetchPage(page) {
 
 // ── Filter: keyword search ────────────────────────────────────
 function fieOnSearch() {
-  const kw = document.getElementById('fieSearchInput').value.trim().toLowerCase();
+  const raw = document.getElementById('fieSearchInput').value.trim();
+  // Minimum 2 characters before triggering search
+  const kw = raw.length >= 2
+    ? (fieState.filterCaseSensitive ? raw : raw.toLowerCase())
+    : '';
   fieState.filterKeyword = kw;
   fieState.filterDup     = false;
   document.getElementById('fieDupBtn').classList.remove('active');
+  document.getElementById('fieClearBtn').style.display = raw ? 'flex' : 'none';
   fieApplyFilter();
+}
+
+function fieClearSearch() {
+  document.getElementById('fieSearchInput').value = '';
+  document.getElementById('fieClearBtn').style.display = 'none';
+  fieState.filterKeyword = '';
+  fieState.filterDup     = false;
+  document.getElementById('fieDupBtn').classList.remove('active');
+  fieApplyFilter();
+  document.getElementById('fieSearchInput').focus();
+}
+
+function fieToggleCase() {
+  fieState.filterCaseSensitive = !fieState.filterCaseSensitive;
+  document.getElementById('fieCaseBtn').classList.toggle('active', fieState.filterCaseSensitive);
+  // Re-run search with new case setting
+  fieOnSearch();
 }
 
 // ── Filter: duplicate detection ───────────────────────────────
@@ -179,7 +205,11 @@ function fieApplyThumbClass() {
 }
 
 function fieNormaliseTitle(title) {
-  return title.toLowerCase().replace(/[^\w\s]/g, '').replace(/\s+/g, ' ').trim();
+  // Only normalise whitespace and case — do NOT strip non-ASCII characters.
+  // The previous regex /[^\w\s]/g removed all CJK characters (Chinese, Japanese,
+  // Korean) since \w only matches [a-zA-Z0-9_], causing all Chinese titles to
+  // collapse to the same empty string and show as false duplicates.
+  return title.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function fieApplyFilter() {
@@ -195,15 +225,38 @@ function fieApplyFilter() {
     return;
   }
 
-  // ── Keyword filter: hide/show rows on current page ────────
+  // ── Keyword filter: render all matches directly from index ──
+  // Previously only hid/showed rows on the current page — matches on
+  // other pages were never in the DOM and showed "No matches on this page".
+  // Fix: render all matching index entries directly (same pattern as dup mode).
   if (fieState.filterKeyword) {
     const kw = fieState.filterKeyword;
-    fieFilteredGuids = new Set(
-      fieIndex.filter(i => i.title.toLowerCase().includes(kw)).map(i => i.guid)
-    );
     document.getElementById('fiePagination').classList.add('hidden');
-    fieRenderCurrentPageWithFilter();
+
+    if (!fieIndex.length) {
+      document.getElementById('fieList').innerHTML =
+        '<div class="fie-state"><span>Index not loaded yet — try again.</span></div>';
+      return;
+    }
+
+    const matches = fieIndex.filter(i => {
+      const title = fieState.filterCaseSensitive ? i.title : i.title.toLowerCase();
+      return title.includes(kw);
+    });
+    fieFilteredGuids = new Set(matches.map(i => i.guid));
+
+    if (!matches.length) {
+      document.getElementById('fieList').innerHTML =
+        '<div class="fie-state"><span>No matches found.</span></div>';
+      fieUpdateSubtitle();
+      return;
+    }
+
+    // Render matched items using fieRenderItems — includes thumbnails,
+    // date editing and delete, same as normal paginated view.
+    fieRenderItems(matches);
     fieUpdateSubtitle();
+    fieApplyThumbClass();
     return;
   }
 
@@ -216,18 +269,48 @@ function fieApplyFilter() {
       return;
     }
 
-    // Group by normalised title, keep groups of 2+
-    const groups = {};
-    fieIndex.forEach(i => {
-      const key = fieNormaliseTitle(i.title);
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(i);
+    // Group by normalised title OR canonical URL — whichever matches first.
+    // Two items are duplicates if they share the same title (case-insensitive,
+    // whitespace-normalised) OR the same URL (query-string stripped).
+    // Uses a union-find approach: each item maps to a group key, and groups
+    // that share a URL are merged into the same bucket.
+    const canonicalise = (url) => {
+      try {
+        const u = new URL(url || '');
+        u.search = ''; u.hash = '';
+        return u.toString().replace(/\/+$/, '');
+      } catch { return (url || '').split('?')[0].replace(/\/+$/, ''); }
+    };
+
+    // First pass: build title → groupKey and url → groupKey maps
+    const titleToKey = {};  // normalisedTitle → groupKey
+    const urlToKey   = {};  // canonicalUrl    → groupKey
+    const groups     = {};  // groupKey        → items[]
+
+    fieIndex.forEach(item => {
+      const tKey = fieNormaliseTitle(item.title);
+      const uKey = canonicalise(item.url);
+
+      // Find existing group via title or URL
+      let groupKey = titleToKey[tKey] || urlToKey[uKey];
+
+      if (!groupKey) {
+        // New group — use guid as key
+        groupKey = item.guid;
+        groups[groupKey] = [];
+      }
+
+      // Register both keys → this groupKey so future items merge in
+      if (tKey) titleToKey[tKey] = groupKey;
+      if (uKey) urlToKey[uKey]   = groupKey;
+
+      groups[groupKey].push(item);
     });
 
     const dupGroups = Object.values(groups).filter(g => g.length >= 2);
 
     if (!dupGroups.length) {
-      list.innerHTML = '<div class="fie-state"><span>✓ No duplicate titles found.</span></div>';
+      list.innerHTML = '<div class="fie-state"><span>✓ No duplicate titles or URLs found.</span></div>';
       fieUpdateSubtitle();
       return;
     }

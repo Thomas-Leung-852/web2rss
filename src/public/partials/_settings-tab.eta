@@ -54,10 +54,10 @@
 
     <div class="form-group">
       <label>Default Poll Interval (new sites)</label>
-      <div class="slider-display" id="pollDisplay"><%= it.settings.pollIntervalMinutes %> min</div>
+      <div class="slider-display" id="pollDisplay"></div>
       <input type="range" id="pollInterval"
              min="30" max="1440" step="30" value="<%= it.settings.pollIntervalMinutes %>"
-             oninput="document.getElementById('pollDisplay').textContent=this.value+' min'"/>
+             oninput="document.getElementById('pollDisplay').textContent=formatMinutes(Number(this.value))"/>
       <div class="slider-labels"><span>30 min</span><span>24 hr</span></div>
       <p class="hint">Used as the default when adding a new site. Each site can override this.</p>
     </div>

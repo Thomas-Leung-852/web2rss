@@ -174,6 +174,16 @@ input[type=range] {
   margin-bottom: .85rem; transition: border-color .2s;
 }
 .site-card.disabled { opacity: .5; }
+.site-card.polling {
+  opacity: .5;
+  pointer-events: none;
+  border-color: var(--accent);
+  animation: poll-pulse 1.5s ease-in-out infinite;
+}
+@keyframes poll-pulse {
+  0%, 100% { border-color: var(--accent); }
+  50%       { border-color: var(--border); }
+}
 .site-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; }
 .site-name { font-size: .95rem; font-weight: 700; word-break: break-word; }
 .site-actions { display: flex; gap: .45rem; flex-shrink: 0; }

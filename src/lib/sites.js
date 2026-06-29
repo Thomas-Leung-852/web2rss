@@ -59,6 +59,32 @@ export const readPageHash = (site) =>
 export const savePageHash = (site, h) =>
   writeFileSync(hashPath(site), h, 'utf-8');
 
+/**
+ * Read per-viewport hashes from hashes/<slug>.txt.
+ * Returns an array of hash strings, one per viewport.
+ * Returns [] if file does not exist or has only the legacy single-hash format.
+ * Format: one SHA-256 hex string per line, in viewport order.
+ */
+export const readViewportHashes = (site) => {
+  if (!existsSync(hashPath(site))) return [];
+  const lines = readFileSync(hashPath(site), 'utf-8')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean);
+  // Legacy format: single combined hash (64 hex chars) — not per-viewport
+  // Per-viewport format: multiple lines, each a hash
+  if (lines.length <= 1) return [];
+  return lines;
+};
+
+/**
+ * Save per-viewport hashes to hashes/<slug>.txt.
+ * @param {object} site
+ * @param {string[]} hashes — array of hash strings, one per viewport
+ */
+export const saveViewportHashes = (site, hashes) =>
+  writeFileSync(hashPath(site), hashes.join('\n') + '\n', 'utf-8');
+
 export const tryDelete = (p) => {
   try { if (existsSync(p)) unlinkSync(p); } catch {}
 };

@@ -82,10 +82,10 @@
 
     <div class="form-group">
       <label>Poll Interval</label>
-      <div class="slider-display" id="siteIntervalDisplay"><%= it.settings.pollIntervalMinutes %> min</div>
+      <div class="slider-display" id="siteIntervalDisplay"></div>
       <input type="range" id="siteInterval"
              min="30" max="1440" step="30" value="<%= it.settings.pollIntervalMinutes %>"
-             oninput="document.getElementById('siteIntervalDisplay').textContent=this.value+' min'"/>
+             oninput="document.getElementById('siteIntervalDisplay').textContent=formatMinutes(Number(this.value))"/>
       <div class="slider-labels"><span>30 min</span><span>24 hr</span></div>
     </div>
 
@@ -129,7 +129,7 @@
       <label for="requireUrlDate">Require date in URL</label>
       <select id="requireUrlDate">
         <option value="">Off — accept all article URLs</option>
-        <option value="YYYY/MM/DD">/YYYY/MM/DD/ — e.g. /2026/05/23/ (CNN, BBC)</option>
+        <option value="YYYY/MM/DD">/YYYY/MM/DD/ — e.g. /2026/05/23/ (CNN)</option>
         <option value="YYYY/M/D">/YYYY/M/D/ — e.g. /2026/5/5/ (Al Jazeera)</option>
         <option value="YYYY/MM">/YYYY/MM/ — e.g. /2026/05/</option>
         <option value="YYYY">/YYYY/ — e.g. /2026/</option>

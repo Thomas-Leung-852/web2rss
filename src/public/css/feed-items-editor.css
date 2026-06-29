@@ -40,16 +40,6 @@
   align-items: center;
 }
 
-.fie-search-icon {
-  position: absolute;
-  left: .55rem;
-  color: var(--muted);
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-}
-.fie-search-icon svg { width: 14px; height: 14px; stroke-width: 2; }
-
 .fie-search-input {
   width: 100%;
   background: var(--surface2);
@@ -57,12 +47,73 @@
   border-radius: 8px;
   color: var(--text);
   font-size: .8rem;
-  padding: .4rem .5rem .4rem 1.9rem;
+  padding: .4rem .75rem .4rem .75rem;
   outline: none;
   transition: border-color .2s;
 }
 .fie-search-input:focus { border-color: var(--accent); }
 .fie-search-input::placeholder { color: var(--muted); font-size: .78rem; }
+/* Adjust right padding when clear button is visible */
+.fie-search-wrap:has(#fieClearBtn:not([style*="none"])) .fie-search-input { padding-right: 1.8rem; }
+
+.fie-clear-btn {
+  position: absolute;
+  right: .45rem;
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: .15rem;
+  border-radius: 4px;
+  transition: color .15s, background .15s;
+}
+.fie-clear-btn:hover { color: var(--text); background: var(--surface3); }
+.fie-clear-btn svg { width: 11px; height: 11px; stroke-width: 2.8; }
+
+/* Case-sensitive toggle button */
+.fie-case-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: .4rem .55rem;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 700;
+  font-family: monospace;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s, background .15s;
+  letter-spacing: .02em;
+  line-height: 1;
+}
+.fie-case-btn:hover { border-color: var(--accent); color: var(--accent); }
+.fie-case-btn.active {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.fie-case-label {
+  position: relative;
+  display: inline-block;
+}
+/* Red diagonal slash overlay — shown when case-sensitive is ON */
+.fie-case-btn.active .fie-case-label::after {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  width: calc(100% + 2px);
+  height: 1.5px;
+  background: var(--danger);
+  transform: rotate(-20deg);
+  border-radius: 1px;
+}
 
 .fie-dup-btn {
   flex-shrink: 0;
@@ -109,6 +160,7 @@
   -webkit-backdrop-filter: blur(4px);
 }
 .fie-overlay.hidden { display: none; }
+.fie-pagination.hidden { display: none; }
 
 /* ── Bottom sheet panel ────────────────────────────────────── */
 .fie-panel {

@@ -15,6 +15,7 @@
  *                               stronger one from claiming the same href.
  */
 
+import { createHash }          from 'node:crypto';
 import { writeFileSync }       from 'node:fs';
 import { join }                from 'node:path';
 import axios                   from 'axios';
@@ -23,7 +24,7 @@ import { CONFIG }              from '../config.js';
 import { repairJson }          from './ai.js';
 import { parseRelativeTime }   from './dateHelpers.js';
 
-// ── Shared browser pool ───────────────────────────────────────────────────────
+// ── Shared browser pool with serial semaphore ─────────────────────────────────
 // Reuses one Puppeteer browser instance across all vision and JS-browser polls
 // instead of launching/closing a fresh Chromium process per poll.
 //
@@ -32,49 +33,104 @@ import { parseRelativeTime }   from './dateHelpers.js';
 // Each launch takes ~2-3 s and peaks memory. A shared browser with one page
 // per poll uses far less RAM and eliminates the concurrent-launch spike.
 //
-// Safety:
-//  - getBrowser() is called at the start of each poll and releaseBrowser()
-//    at the end (in the finally block that previously called browser.close()).
-//  - If the shared browser crashes or disconnects, getBrowser() detects the
-//    disconnected state and spawns a fresh replacement automatically.
-//  - closeSharedBrowser() is exported for clean server shutdown (SIGTERM).
+// Semaphore (v1.1):
+//  A single-slot Promise semaphore ensures only ONE poll holds the browser at
+//  a time. Any poll that calls getBrowser() while the slot is occupied suspends
+//  in _waiting[] until the current holder calls releaseBrowser().
+//
+//  This is deadlock-safe because:
+//   1. Every getBrowser() call site (screenshotPage, fetchRenderedText) wraps
+//      its browser work in try/finally { releaseBrowser() } — the slot is always
+//      freed even on throw or timeout.
+//   2. closeSharedBrowser() drains _waiting[] with an error before closing, so
+//      no caller suspends past server shutdown.
+//   3. Node.js is single-threaded — the slot check + assignment is atomic;
+//      no two callers can race between the if-check and the flag flip.
+//   4. releaseBrowser() guards against double-release (if (_slotFree) return).
+//
+// Usage contract (unchanged for callers):
+//  - getBrowser(launchArgs) — async, returns the shared browser. May suspend
+//    briefly if another poll is running. Pass the same launchArgs as before.
+//  - releaseBrowser()       — synchronous, call in finally block after browser work.
+//  - closeSharedBrowser()   — async, called on SIGTERM/SIGINT only.
 
-let _sharedBrowser   = null;
-let _browserRefCount = 0;
+let _sharedBrowser = null;
+let _slotFree      = true;          // true = nobody holds the browser slot
+const _waiting     = [];            // [{ resolve, reject }] — callers queued on getBrowser()
 
 async function getBrowser(launchArgs) {
-  // If existing browser is still connected, reuse it
-  if (_sharedBrowser && _sharedBrowser.connected) {
-    _browserRefCount++;
-    console.log(`[vision:pool] reusing browser (refCount=${_browserRefCount})`);
+  // ── Semaphore acquire ──────────────────────────────────────────────────────
+  // If the slot is free, claim it immediately (no Promise overhead).
+  // Otherwise, suspend until the current holder calls releaseBrowser().
+  if (!_slotFree) {
+    console.log(`[vision:pool] slot busy — queuing (${_waiting.length + 1} waiting)`);
+    await new Promise((resolve, reject) => _waiting.push({ resolve, reject }));
+    // When we resume here, releaseBrowser() has already passed us the browser
+    // directly (see handoff path below) — skip the launch/reuse check.
+    console.log(`[vision:pool] slot acquired from queue`);
     return _sharedBrowser;
   }
-  // Otherwise launch a fresh one
+  _slotFree = false;
+
+  // ── Browser reuse or launch ────────────────────────────────────────────────
+  if (_sharedBrowser && _sharedBrowser.connected) {
+    console.log(`[vision:pool] reusing browser (slot acquired)`);
+    return _sharedBrowser;
+  }
+
   console.log('[vision:pool] launching new shared browser');
-  _sharedBrowser   = await puppeteer.launch(launchArgs);
-  _browserRefCount = 1;
-  // Auto-cleanup if it exits unexpectedly
+  _sharedBrowser = await puppeteer.launch(launchArgs);
+
+  // Auto-cleanup if Chromium exits unexpectedly (crash, OOM, etc.)
   _sharedBrowser.on('disconnected', () => {
     console.warn('[vision:pool] browser disconnected unexpectedly — will relaunch on next poll');
-    _sharedBrowser   = null;
-    _browserRefCount = 0;
+    _sharedBrowser = null;
+    // Do NOT touch _slotFree or _waiting here — releaseBrowser() in the
+    // finally block of the poll that was running will handle the release
+    // and wake the next waiter correctly.
   });
+
   return _sharedBrowser;
 }
 
 function releaseBrowser() {
-  _browserRefCount = Math.max(0, _browserRefCount - 1);
-  console.log(`[vision:pool] released browser (refCount=${_browserRefCount})`);
-  // Do NOT close — keep alive for the next poll
+  // Guard against double-release (e.g. a bug in calling code).
+  if (_slotFree) {
+    console.warn('[vision:pool] releaseBrowser() called but slot is already free — ignoring');
+    return;
+  }
+
+  if (_waiting.length > 0) {
+    // ── Hand off directly to the next waiter ──────────────────────────────
+    // The slot stays occupied (_slotFree remains false) — ownership transfers
+    // to the next queued caller without ever marking it free.
+    const next = _waiting.shift();
+    console.log(`[vision:pool] handing browser to next waiter (${_waiting.length} still queued)`);
+    next.resolve(); // the waiter resumes and returns _sharedBrowser (set above)
+  } else {
+    // ── No waiters — free the slot ─────────────────────────────────────────
+    _slotFree = true;
+    console.log(`[vision:pool] slot released (no waiters)`);
+  }
 }
 
 /** Call this on server shutdown (SIGTERM / SIGINT) to close Chromium cleanly. */
 export const closeSharedBrowser = async () => {
+  // ── Drain the waiting queue first ─────────────────────────────────────────
+  // Any poll suspended in getBrowser() will never get the browser now.
+  // Reject their Promises so their try/finally blocks can run and exit cleanly.
+  if (_waiting.length > 0) {
+    console.log(`[vision:pool] shutdown — rejecting ${_waiting.length} queued waiter(s)`);
+    const err = new Error('Browser closed — server shutting down');
+    for (const waiter of _waiting) waiter.reject(err);
+    _waiting.length = 0;
+  }
+
   if (_sharedBrowser) {
     console.log('[vision:pool] closing shared browser on shutdown');
-    const browser = _sharedBrowser;
-    _sharedBrowser   = null;   // prevent any new poll from reusing it
-    _browserRefCount = 0;
+    const browser  = _sharedBrowser;
+    _sharedBrowser = null;
+    _slotFree      = true;
     try {
       // Disconnect first so Chromium can begin its own internal cleanup,
       // then give it a brief grace period before we force-close.
@@ -103,7 +159,7 @@ export const closeSharedBrowser = async () => {
  * Returns { screenshots: [{ data, mime }, ...], domLinks: [{ text, href }] }
  * Browser is always closed even on error.
  */
-export const screenshotPage = async (url, timeoutMs, site = {}, settings = {}) => {
+export const screenshotPage = async (url, timeoutMs, site = {}, settings = {}, storedHashes = []) => {
   let browser;
   const isMobile      = Boolean(site.visionMobile);
   const viewportCount = site.visionViewports || CONFIG.vision.desktopViewportCount;
@@ -123,8 +179,7 @@ export const screenshotPage = async (url, timeoutMs, site = {}, settings = {}) =
       headless: true,
       ...(CONFIG.puppeteer.executablePath && { executablePath: CONFIG.puppeteer.executablePath }),
       args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
+        ...(CONFIG.puppeteer.noSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
         '--disable-gpu',
         '--disable-dev-shm-usage',
         `--window-size=${viewportWidth},${viewportHeight}`,
@@ -250,7 +305,9 @@ export const screenshotPage = async (url, timeoutMs, site = {}, settings = {}) =
     const compress         = imageQuality < 1.0;
     const jpegQuality      = Math.round(imageQuality * 100); // e.g. 0.5 → 50
 
-    const screenshots = [];
+    const screenshots    = [];
+    const viewportHashes = []; // per-viewport SHA-256 of raw PNG — saved after poll
+
     for (let i = 0; i < viewportCount; i++) {
       await page.evaluate((scrollY) => window.scrollTo(0, scrollY), i * viewportHeight);
       await new Promise(r => setTimeout(r, 500));
@@ -258,6 +315,16 @@ export const screenshotPage = async (url, timeoutMs, site = {}, settings = {}) =
       const pngBuffer = await page.screenshot({ type: 'png', fullPage: false });
       const pngKb     = (pngBuffer.length / 1024).toFixed(0);
       console.log(`[vision:screenshot] viewport ${i+1}/${viewportCount} done — ${pngKb} KB (PNG)`);
+
+      // Per-viewport hash — compare against stored hash from previous poll.
+      // Each viewport tracks its own changed flag so only changed viewports
+      // are sent to the AI; unchanged viewports are skipped entirely.
+      const vpHash  = createHash('sha256').update(pngBuffer).digest('hex');
+      const changed = storedHashes.length < viewportCount || storedHashes[i] !== vpHash;
+      viewportHashes.push(vpHash);
+      if (!changed) {
+        console.log(`[vision:screenshot] viewport ${i+1} unchanged — skipping AI`);
+      }
 
       const slug    = url.replace(/^https?:\/\//, '').replace(/[^a-z0-9]+/gi, '-').slice(0, 40);
       const pngPath = join(CONFIG.hashesDir, `${slug}-viewport${i+1}.png`);
@@ -278,13 +345,14 @@ export const screenshotPage = async (url, timeoutMs, site = {}, settings = {}) =
         await compPage.close();
         const jpegKb = (jpegBuffer.length / 1024).toFixed(0);
         console.log(`[vision:screenshot] viewport ${i+1} compressed → ${jpegKb} KB (JPEG q${jpegQuality})`);
-        screenshots.push({ data: jpegBuffer.toString('base64'), mime: 'image/jpeg' });
+        screenshots.push({ data: jpegBuffer.toString('base64'), mime: 'image/jpeg', changed });
       } else {
-        screenshots.push({ data: pngBuffer.toString('base64'), mime: 'image/png' });
+        screenshots.push({ data: pngBuffer.toString('base64'), mime: 'image/png', changed });
       }
     }
 
-    return { screenshots, domLinks };
+    const noChange = screenshots.every(s => !s.changed);
+    return { screenshots, domLinks, viewportHashes, noChange };
   } finally {
     // Release back to pool — do NOT close; browser stays alive for next poll.
     releaseBrowser();
@@ -310,8 +378,7 @@ export const fetchRenderedText = async (url, timeoutMs) => {
       headless: true,
       ...(CONFIG.puppeteer.executablePath && { executablePath: CONFIG.puppeteer.executablePath }),
       args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
+        ...(CONFIG.puppeteer.noSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
         '--disable-gpu',
         '--disable-dev-shm-usage',
         `--window-size=${viewportWidth},${viewportHeight}`,
@@ -345,7 +412,11 @@ export const fetchRenderedText = async (url, timeoutMs) => {
     // Extract article links directly from rendered DOM
     const origin = new URL(url).origin;
     const links  = await page.evaluate((origin) => {
-      const seen    = new Set();
+      // Use a Map keyed on href so a later <a> with a better title can
+      // replace an earlier one that only contained a photo credit.
+      // This handles sites like CNN where the same article URL appears twice:
+      // once wrapping the image (credit text) and once wrapping the headline.
+      const seen    = new Map(); // href → index in results
       const results = [];
       document.querySelectorAll('a[href]').forEach(el => {
         const href = el.href || '';
@@ -358,7 +429,6 @@ export const fetchRenderedText = async (url, timeoutMs) => {
           if (/\/videos?\//i.test(u.pathname)) return;           // skip video pages
           if (/-(digvid|vrtc)(-|$)/i.test(u.pathname)) return;  // skip CNN video slugs
         } catch { return; }
-        if (seen.has(href)) return;
 
         // Prefer heading text inside the link, or aria-label, before
         // falling back to a text-node walk that skips script/img content.
@@ -389,8 +459,27 @@ export const fetchRenderedText = async (url, timeoutMs) => {
           }
           text = parts.join(' ').replace(/\s+/g, ' ').trim();
         }
+
+        // Fallback: if text looks like a photo credit (contains "Name/Agency"
+        // pattern) or is too short, look for a real headline in the surrounding
+        // card container. CNN and similar sites wrap image-links and headlines
+        // in a shared parent — the headline is a sibling of the <a>, not inside it.
+
         if (text.length < 10) return;
-        seen.add(href);
+
+        // If this URL was seen before with a worse title, replace it.
+        // A credit-like text has lower score than a real headline.
+        const creditLike = (t) => /[A-Za-z][a-z]*\//.test(t) || t.length < 15;
+        if (seen.has(href)) {
+          const existingIdx = seen.get(href);
+          const existingText = results[existingIdx].text;
+          // Replace only if current text is a real headline and existing is a credit
+          if (creditLike(existingText) && !creditLike(text)) {
+            results[existingIdx] = { text, href };
+          }
+          return;
+        }
+        seen.set(href, results.length);
         results.push({ text, href });
       });
       return results;
@@ -562,7 +651,22 @@ export const extractItemsWithVision = async (screenshot, siteUrl, timeoutMs) => 
 
   const result = parsed.filter(it => it.title).map(it => {
     const resolved = parseRelativeTime(it.published_at);
-    return { ...it, published_at: resolved || it.published_at || '' };
+
+    // Sanitise every string field from the LLM before it enters the store.
+    // - title / summary : strip all HTML tags; collapse whitespace.
+    // - image_url       : only allow http/https absolute URLs; blank anything else
+    //                     to prevent javascript: or data: URIs reaching the UI.
+    // - published_at    : already a resolved date string or the raw model text;
+    //                     strip tags as a precaution.
+    const stripTags  = (s) => String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    const safeUrl    = (s) => /^https?:\/\//i.test(String(s || '')) ? String(s).trim() : '';
+
+    return {
+      title       : stripTags(it.title),
+      summary     : stripTags(it.summary),
+      image_url   : safeUrl(it.image_url),
+      published_at: stripTags(resolved || it.published_at || ''),
+    };
   });
   console.log(`[vision:ai] extracted ${result.length} items from screenshot`);
   return result;

@@ -79,6 +79,15 @@ function showToast(msg, type = 'ok') {
   setTimeout(() => t.classList.remove('show'), 2500);
 }
 
+// ── Poll interval formatter ──────────────────────────────────
+function formatMinutes(m) {
+  const h = Math.floor(m / 60);
+  const min = m % 60;
+  if (h === 0)   return min + ' min';
+  if (min === 0) return h + ' hr';
+  return h + ' hr ' + min + ' min';
+}
+
 // ── ADD modal ────────────────────────────────────────────────
 function openAddModal() {
   editingSlug = null;
@@ -96,7 +105,7 @@ function openAddModal() {
   document.getElementById('siteName').disabled                = false;
   const defInterval = window.DEFAULT_POLL_INTERVAL;
   document.getElementById('siteInterval').value               = defInterval;
-  document.getElementById('siteIntervalDisplay').textContent  = defInterval + ' min';
+  document.getElementById('siteIntervalDisplay').textContent  = formatMinutes(defInterval);
   document.getElementById('siteModal').classList.remove('hidden');
   onVisionChange();
   clearSpaResult();
@@ -116,7 +125,7 @@ function openEditModal(slug, url, interval, useVision, timezone, useJsBrowser, r
   document.getElementById('priorityGroup').style.display      = '';
   document.getElementById('sitePriority').value               = priority || 3;
   document.getElementById('siteInterval').value               = interval;
-  document.getElementById('siteIntervalDisplay').textContent  = interval + ' min';
+  document.getElementById('siteIntervalDisplay').textContent  = formatMinutes(interval);
   // Restore vision mobile/desktop radio
   const isMobile = Boolean(visionMobile);
   document.getElementById('visionMobileDesktop').checked = !isMobile;
@@ -276,6 +285,15 @@ async function saveSettings() {
       retryCount         : parseInt(document.getElementById('retryCount').value, 10),
       timeoutMinutes     : parseInt(document.getElementById('timeoutMinutes').value, 10),
       visionMobileDevice : document.getElementById('visionMobileDevice').value.trim(),
+      showFeedThumbnails : (() => {
+        const el = document.getElementById('showFeedThumbnails');
+        if (!el) return true;
+        // <select> with values "true"/"false"
+        if (el.tagName === 'SELECT') return el.value === 'true';
+        // <input type="checkbox">
+        if (el.type === 'checkbox') return el.checked;
+        return el.value === 'true';
+      })(),
     }),
   });
   if (res.ok) showToast('✓ Settings saved', 'ok');
@@ -325,6 +343,11 @@ function formatNextPoll(isoString) {
   return 'Tomorrow ' + hhmm;
 }
 
+// Derives a slug from a site name — must match toSlug() in lib/sites.js.
+function nameToSlug(name) {
+  return (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
 async function refreshQueueStatus() {
   try {
     const res  = await fetch('/api/queue');
@@ -353,6 +376,14 @@ async function refreshQueueStatus() {
         if (el) el.textContent = 'Next poll: ' + (formatNextPoll(isoTime) || '—');
       }
     }
+
+    // Dim the card currently being polled — block all interactions via CSS.
+    // Restored automatically when polling finishes and data.current is null.
+    const currentSlug = data.running && data.current ? nameToSlug(data.current) : null;
+    document.querySelectorAll('#siteList .site-card').forEach(card => {
+      const isPolling = currentSlug && card.dataset.slug === currentSlug;
+      card.classList.toggle('polling', Boolean(isPolling));
+    });
 
     if (data.running || data.pending > 0 || lastQueueRunning) await syncCardStats();
     lastQueueRunning = data.running || data.pending > 0;
@@ -385,3 +416,8 @@ async function syncCardStats() {
 
 setInterval(refreshQueueStatus, 3000);
 refreshQueueStatus();
+
+// Initialise the Settings tab poll interval display — cannot be done inline in
+// the template because formatMinutes() is defined here in app.js which loads
+// after the template is parsed.
+document.getElementById('pollDisplay').textContent = formatMinutes(window.DEFAULT_POLL_INTERVAL);

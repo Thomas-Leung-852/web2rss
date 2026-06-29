@@ -18,43 +18,43 @@
 ```
 web-to-rss/
 │
-├── server.js                  Entry point — HTTP server, boot sequence, route wiring, static file handler, graceful SIGTERM/SIGINT shutdown (closes shared Chromium browser)
-├── config.js                  All env vars + tuneable constants (CONFIG, WINDOW_DAYS); Chromium auto-detect
+├── server.js                  Entry point — HTTP server, boot sequence, route wiring, graceful SIGTERM/SIGINT shutdown (closes shared Chromium browser); exports withSecurity() helper (security headers applied to all responses); handleStatic() with path traversal guard (resolve + PUBLIC_DIR check)
+├── config.js                  All env vars + tuneable constants (CONFIG, WINDOW_DAYS); Chromium auto-detect; puppeteer.noSandbox gate (PUPPETEER_NO_SANDBOX env var or auto ARM64)
 ├── package.json               ES module config + dependencies (type: "module")
 │
 ├── lib/                       Pure logic — no HTTP, no template rendering
 │   ├── scraper.js             Zero-AI DOM scraper: scrapeArticleLinks() — HTML and markdown modes; extractLeadImage() — og:image / twitter:image / body img extraction
-│   ├── ai.js                  AI helpers: cleanHtml, aiPost, repairJson, extractItemsWithAI, applyIgnoreList
-│   ├── vision.js              Vision mode: screenshotPage, fetchRenderedText, matchVisionItemsToLinks, extractItemsWithVision; shared Puppeteer browser pool (getBrowser / releaseBrowser / closeSharedBrowser)
-│   ├── poller.js              Poll pipeline: pollSite, enqueue, drainQueue, scheduleSite, rescheduleAll, rebuildQueue, getNextPollTimes
+│   ├── ai.js                  AI helpers: cleanHtml (strips script/style/noscript content + javascript:/data: URIs from href/src before prompt), aiPost, repairJson, extractItemsWithAI (with LLM output sanitisation + prompt injection framing), applyIgnoreList (with sanitiseForPrompt input guard)
+│   ├── vision.js              Vision mode: screenshotPage (accepts storedHashes[], returns {screenshots, domLinks, viewportHashes, noChange} — each screenshot carries changed:bool for per-viewport AI skip), fetchRenderedText (seen Set→Map for headline-beats-credit dedup), matchVisionItemsToLinks, extractItemsWithVision (with LLM output sanitisation — stripTags/safeUrl on all fields); shared Puppeteer browser pool with Promise semaphore (getBrowser / releaseBrowser / closeSharedBrowser) — single-slot serial queue prevents concurrent Chromium launches; all deadlock scenarios handled (try/finally at call sites, shutdown drain, double-release guard); --no-sandbox gated on CONFIG.puppeteer.noSandbox
+│   ├── poller.js              Poll pipeline: pollSite, enqueue, dequeue, drainQueue, scheduleSite, rescheduleAll, rebuildQueue (refreshes site objects from loadSites() before sort — fixes live priority change), getNextPollTimes; assertSafeUrl() SSRF guard applied at all 4 fetch points; O10: guidSet pre-filter before applyIgnoreList(); O14: passes storedHashes to screenshotPage(), handles noChange signal, skips AI for unchanged viewports
 │   ├── sites.js               Site store: loadSites (priority sort + migration for requireUrlDate, priority, visionMobile, visionViewports), saveSites, toSlug, canonicalUrl, makeGuid, file paths
 │   ├── settings.js            App settings: loadSettings, saveSettings, KNOWN_DEVICES (Puppeteer device list for UI dropdown); showFeedThumbnails flag
 │   ├── store.js               Sidecar JSON: loadStore, saveStore (with pruning), getFeedStats
-│   ├── rss.js                 RSS builder: buildRssXml, regenerateXml
+│   ├── rss.js                 RSS builder: buildRssXml (escXml() applied to all user/LLM-derived string fields; verified), regenerateXml
 │   ├── template.js            Eta wrapper: renderPage({ sites, settings, feedStats }); passes it.esc, it.toSlug, it.timezones, it.windowLabels, it.knownDevices
 │   ├── dateHelpers.js         calcDateTime, parseRelativeTime (extended date formats), parsePublishedAt, filterTodayOnly (exists but not called in poll pipeline)
 │   └── errorLog.js            logError, readErrorLog
 │
 ├── routes/                    HTTP handlers — thin, delegate all logic to lib/
-│   ├── api.js                 All /api/* routes + UI root /. Also exports readBody, json helpers. Feed item routes: GET /items, GET /items/all, PATCH /items/:guid, DELETE /items/:guid
-│   └── feeds.js               /feeds/*.xml · /feeds index · /health
+│   ├── api.js                 All /api/* routes + UI root /. Exports readBody, json (applies withSecurity headers). In-memory rate limiter (rateLimit/clientIp/tooManyRequests) guards all write/expensive routes. isValidSlug / isValidGuid format validators on all slug/guid URL params. Feed item routes: GET /items, GET /items/all, PATCH /items/:guid, DELETE /items/:guid. pruneViewportScreenshots() cleans hashes/<url-slug>-viewport*.png and hashes/<name-slug>.txt on site delete / disable / vision toggle-off; race guard defers prune 5 s if poll in progress; dequeue() called to remove site from pending queue
+│   └── feeds.js               /feeds/*.xml · /feeds index · /health; withSecurity() applied to all responses
 │
 ├── public/
 │   ├── index.eta              Eta shell — <html>, <head>, partial includes, boot <script> (window.DEFAULT_POLL_INTERVAL, window.SHOW_FEED_THUMBNAILS)
 │   ├── css/
-│   │   ├── app.css                 All shared UI styles — pure CSS, no Eta expressions
+│   │   ├── app.css                 All shared UI styles — pure CSS, no Eta expressions; .site-card.polling — dimmed + accent border pulse animation while site is being polled
 │   │   └── feed-items-editor.css  Styles scoped to the Feed Items Editor overlay
 │   ├── js/
-│   │   ├── app.js                  All shared client-side JS — pure static, reads window.DEFAULT_POLL_INTERVAL
+│   │   ├── app.js                  All shared client-side JS — pure static, reads window.DEFAULT_POLL_INTERVAL; nameToSlug() helper; refreshQueueStatus() applies .polling class to currently-polled site card (dims card, blocks all interactions via pointer-events:none)
 │   │   └── feed-items-editor.js   Feed Items Editor: open/close, paginated list, keyword search, dup detection, inline date edit, delete, thumbnail display with per-session toggle
 │   └── partials/
-│       ├── _sites-tab.eta          Sites tab — renders site cards with priority badges, filter dropdown, next poll time
+│       ├── _sites-tab.eta          Sites tab — renders site cards with priority badges, filter dropdown, next poll time; pollIntervalMinutes guarded with parseInt before onclick/badge output; data-slug attribute on .site-card div for client-side polling state detection
 │       ├── _settings-tab.eta       Settings tab — renders settings form
 │       ├── _modal.eta              Add/Edit modal + confirm dialog + toast
 │       ├── _feed-items-modal.eta   Feed Items Editor overlay — bottom sheet panel, filter bar, item list, pagination
 │       └── _about-tab.eta          About tab — static partial; app name, version (APP_VERSION constant), description, developer credit, GitHub and portfolio links
 │
-├── setup-linux.sh             Interactive setup for Linux PC (x86_64) and Raspberry Pi 5 (aarch64)
+├── setup-linux.sh             Interactive setup for Linux PC (x86_64) and Raspberry Pi 5 (aarch64); creates feeds/ and hashes/ with chmod 700; appends PUPPETEER_NO_SANDBOX=true to .env on ARM64
 ├── setup-windows.ps1          Interactive setup for Windows 11
 ├── uninstall-linux.sh         Removes service, runtime files, and optionally npm/Ollama packages
 ├── uninstall-windows.ps1      Removes runtime files and optionally npm/Ollama packages
@@ -156,6 +156,8 @@ Written by the setup script. Edit manually to change models or port after setup.
 | `AI_VISION_BASE_URL` | Vision only | `http://localhost:11434` | API base URL for vision model |
 | `VISION_IMAGE_QUALITY` | Vision only | `0.5` | Screenshot JPEG quality, range `0.4`–`0.99`. `1.0` = skip compression, send PNG. Silently clamped |
 | `TZ` | Recommended | system default | Server fallback timezone — affects `calcDateTime()`. Per-site timezone overrides this for `filterTodayOnly()` |
+| `PUPPETEER_NO_SANDBOX` | No | auto on ARM64 | Set `true` to pass `--no-sandbox` to Chromium (required on RPi; weakens isolation elsewhere). Auto-enabled on ARM64 by `setup-linux.sh` |
+| `CORS_ALLOWED_ORIGINS` | No | unset | Comma-separated origin allowlist for LAN exposure (e.g. `http://192.168.1.50`). Unset = no CORS header (safe default for localhost) |
 
 ### Default models selected by setup script
 
@@ -196,14 +198,9 @@ scrapeArticleLinks(pageText, url, requireUrlDate)   ← lib/scraper.js  [NO AI �
 applyIgnoreList()                      ← lib/ai.js  [AI call — text model, single call]
   drops: video, podcast, audio, gallery, slideshow, live-blog
         │
-        ▼
-filterTodayOnly(items, site.timezone)  ← lib/dateHelpers.js
-  parsePublishedAt(): date-only strings ("2026-05-23") parsed as local noon T12:00:00
-    to avoid UTC-midnight misclassifying as previous day in negative-offset timezones
-  drops items with empty or unparseable published_at
-  drops items not published today in the site's local timezone
-        │
         ▼  (continues to shared path below)
+Note: filterTodayOnly() exists in lib/dateHelpers.js but is NOT called in the poll pipeline.
+All articles are added regardless of publish date; GUID deduplication prevents re-adding.
 ```
 
 ### Vision mode pipeline (per-site opt-in, for JS-rendered / SPA sites)
@@ -231,9 +228,6 @@ matchVisionItemsToLinks(visionItems, domLinks)  ← lib/vision.js
         │
         ▼
 applyIgnoreList()                      ← lib/ai.js  [AI call — text model]
-        │
-        ▼
-filterTodayOnly(items, site.timezone)  ← lib/dateHelpers.js
         │
         ▼  (shared path)
 ```
@@ -383,7 +377,7 @@ bash setup-linux.sh -L       # force Linux PC mode (testing on ARM hardware)
 | Value | Matches | Example site |
 |---|---|---|
 | *(off)* | Any article URL | General use |
-| `YYYY/MM/DD` | `/2026/05/23/` zero-padded | CNN, BBC |
+| `YYYY/MM/DD` | `/2026/05/23/` zero-padded | CNN |
 | `YYYY/M/D` | `/2026/5/5/` non-padded | Al Jazeera |
 | `YYYY/MM` | `/2026/05/` | Month-level paths |
 | `YYYY` | `/2026/` | Year-level paths |
@@ -539,16 +533,42 @@ A bottom-sheet overlay accessible from each site card via the list icon (≡) be
 
 ---
 
+## Security Architecture
+
+### Implemented safeguards
+
+| Layer | What | Where |
+|---|---|---|
+| HTTP headers | `withSecurity()` — CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy on every response | `server.js` (exported), `routes/api.js`, `routes/feeds.js` |
+| Static file serving | Path traversal guard — `resolve()` + `PUBLIC_DIR` prefix check; `.css`/`.js` extension whitelist only | `server.js` `handleStatic()` |
+| Rate limiting | In-memory token bucket; 9 routes guarded; HTTP 429 + `Retry-After: 60` | `routes/api.js` |
+| Input validation — URL params | `isValidSlug` / `isValidGuid` format check on all slug/guid URL params; HTTP 400 on invalid before any lookup or file op | `routes/api.js` |
+| Input validation — request body | `validateSiteBody()` / `validateSettingsBody()` validate all accepted fields on write routes; HTTP 400 on invalid; explicit field allowlist prevents extra fields reaching the store | `routes/api.js` |
+| Settings write allowlist | `saveSettings()` constructs explicit `toWrite` — only known keys written to `app_setting.json`; defense-in-depth independent of route validation | `lib/settings.js` |
+| SSRF | `assertSafeUrl()` — blocks loopback, RFC 1918, link-local, `localhost` before all outbound fetches | `lib/poller.js` (4 fetch points) |
+| LLM output | `stripTags()` / `safeUrl()` on all model-returned fields before store write | `lib/ai.js`, `lib/vision.js` |
+| Prompt injection | `===BEGIN/END===` delimiters + untrusted-data instruction; `sanitiseForPrompt()` on re-prompted data; `javascript:` / `data:` URIs stripped from `cleanHtml()` output | `lib/ai.js` |
+| Template XSS | `it.esc()` on all user-influenced strings; `parseInt` guard on numeric fields in `onclick` | `public/partials/_sites-tab.eta` (and all other partials) |
+| Script-context hardening | Boot `<script>` values cast to primitive types (`Number()` / `=== true`) — output is always integer or boolean literal, never an arbitrary string | `public/index.eta` |
+| RSS encoding | `escXml()` verified on all user/LLM-derived fields in XML output | `lib/rss.js` |
+| Puppeteer sandbox | `--no-sandbox` gated on `CONFIG.puppeteer.noSandbox`; only set on ARM64/RPi | `config.js`, `lib/vision.js`, `setup-linux.sh` |
+| Data directory permissions | `feeds/` and `hashes/` created with `chmod 700` (Linux/RPi) | `setup-linux.sh` |
+| Secrets cleanup | `.env`, `feeds/`, `hashes/`, `error.log` removed by uninstall scripts (verified) | `uninstall-linux.sh`, `uninstall-windows.ps1` |
+
+All security hardening items are complete. See `SECURITY.md` for full details and the release checklist.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `[poll] — no change` after deleting feed | Hash file still exists in `hashes/` | Delete `hashes/<slug>.txt` (or `rm hashes/*.txt`) then repoll |
+| `[poll] — no change` after deleting feed | Hash file still exists in `hashes/` | `hashes/<slug>.txt` is now deleted automatically on site delete/disable. If issue persists after upgrade, manually delete `hashes/<slug>.txt` then repoll |
 | Vision pipeline drops all items silently | Hard to tell which stage is dropping them | Check console debug log lines: `viewport X returned N item(s)` → `after URL match: N` → `after ignore filter: N` |
 | `0 article links` extracted | Site is JS-rendered (SPA) | Enable JS browser or vision mode |
 | Chinese characters appear as boxes in vision screenshots | CJK fonts not installed (ARM64/RPi) | `sudo apt-get install -y fonts-noto-cjk` |
 | Vision mode fails on RPi with out-of-memory errors | Insufficient RAM for vision model | Device needs ≥ 12 GB RAM for vision mode |
-| Chromium process count spikes briefly at poll alignment | Multiple vision sites share same `pollIntervalMinutes` — polls fire simultaneously | Stagger poll intervals across vision sites (e.g. 28, 30, 32, 34 min). Self-resolves in <30s; no data loss |
+| Chromium process count spikes briefly at poll alignment | Multiple vision sites share same `pollIntervalMinutes` — polls fire simultaneously | **Resolved in v1.1** — Promise semaphore in `lib/vision.js` serialises all browser access. Staggering poll intervals is still good practice but no longer required |
 | Duplicate article titles in feed | Site editor changed URL parameter — new GUID, same title | Known issue; low frequency. GUID deduplication only checks URL, not title |
 
 ---

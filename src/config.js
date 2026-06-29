@@ -12,7 +12,8 @@ export const CONFIG = {
   // ── File paths ───────────────────────────────────────────
   feedsDir       : './feeds',
   hashesDir      : './hashes',
-  errorLogPath   : './error.log',
+  errorLogPath    : './error.log',
+  errorLogMaxLines: Number(process.env.ERROR_LOG_MAX_LINES) || 500,
   appSettingPath : './app_setting.json',
   sitesPath      : './sites.json',
 
@@ -47,6 +48,12 @@ export const CONFIG = {
       : existsSync('/usr/bin/chromium-browser') ? '/usr/bin/chromium-browser'
       : existsSync('/usr/bin/chromium')         ? '/usr/bin/chromium'
       : '/usr/bin/chromium-browser', // last resort default
+
+    // --no-sandbox is required on ARM64/RPi (kernel lacks user namespaces)
+    // but weakens renderer isolation on Linux PC and Windows — only enable
+    // where necessary. Set PUPPETEER_NO_SANDBOX=true in .env to force it on;
+    // auto-enabled on ARM64 even without the env var.
+    noSandbox: process.env.PUPPETEER_NO_SANDBOX === 'true' || process.arch === 'arm64',
   },
 
   // ── Vision AI model ──────────────────────────────────────
@@ -72,3 +79,9 @@ export const CONFIG = {
 
 // How many days of sidecar JSON history to retain
 export const WINDOW_DAYS = 365;
+
+// ── Site priority ────────────────────────────────────────────────────────────
+// Tiers: 1=Very High, 2=High, 3=Normal, 4=Low, 5=Can Wait
+export const PRIORITY_DEFAULT = 3;
+export const PRIORITY_MIN     = 1;
+export const PRIORITY_MAX     = 5;

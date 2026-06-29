@@ -304,6 +304,16 @@ AI_VISION_BASE_URL=http://localhost:11434
 TZ=Asia/Hong_Kong
 EOF
 
+# ARM64/RPi requires --no-sandbox because the kernel lacks user namespaces.
+# Append this flag only on ARM64; leave it unset on x86_64 for stronger
+# Chromium renderer isolation.
+if [[ $IS_RPI -eq 1 ]]; then
+    echo "" >> .env
+    echo "# Puppeteer sandbox — required on ARM64 (RPi kernel lacks user namespaces)" >> .env
+    echo "PUPPETEER_NO_SANDBOX=true" >> .env
+    ok "PUPPETEER_NO_SANDBOX=true appended to .env (ARM64)"
+fi
+
 ok '.env written.'
 
 # ── 7. Install system Chromium (RPi/ARM64 only) ──────────────
@@ -424,7 +434,8 @@ header 'Creating runtime directories'
 for dir in feeds hashes; do
     if [[ ! -d "$dir" ]]; then
         mkdir "$dir"
-        ok "Created $dir/"
+        chmod 700 "$dir"
+        ok "Created $dir/ (permissions: 700 — owner only)"
     else
         ok "$dir/ already exists — skipping."
     fi

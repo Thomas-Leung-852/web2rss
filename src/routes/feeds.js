@@ -14,6 +14,7 @@ import { loadSites, toSlug,
          xmlPath, jsonPath, feedUrl } from '../lib/sites.js';
 import { getQueueStatus, siteErrors } from '../lib/poller.js';
 import { json }                     from './api.js';
+import { withSecurity }             from '../server.js';
 
 export const handleFeeds = (req, res, urlPath) => {
 
@@ -22,13 +23,13 @@ export const handleFeeds = (req, res, urlPath) => {
     const filePath = join('.', urlPath);
     if (existsSync(filePath)) {
       const { pollIntervalMinutes } = loadSettings();
-      res.writeHead(200, {
+      res.writeHead(200, withSecurity({
         'Content-Type' : 'application/rss+xml; charset=utf-8',
         'Cache-Control': `max-age=${pollIntervalMinutes * 60}`,
-      });
+      }));
       res.end(readFileSync(filePath, 'utf-8'));
     } else {
-      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.writeHead(404, withSecurity({ 'Content-Type': 'text/plain' }));
       res.end('Feed not yet generated.');
     }
     return true;

@@ -24,7 +24,7 @@ import { canonicalUrl } from './sites.js';
  * Keys match the values stored in site.requireUrlDate.
  *
  *   false / 'false' / ''  → feature off
- *   'YYYY/MM/DD'          → /2026/05/23/  (zero-padded, e.g. CNN, BBC)
+ *   'YYYY/MM/DD'          → /2026/05/23/  (zero-padded, e.g. CNN)
  *   'YYYY/M/D'            → /2026/5/5/    (non-padded, e.g. Al Jazeera)
  *   'YYYY/MM'             → /2026/05/
  *   'YYYY'                → /2026/

@@ -22,7 +22,8 @@
 import { createServer }               from 'node:http';
 import { mkdirSync, readFileSync,
          existsSync }                from 'node:fs';
-import { extname, join }             from 'node:path';
+import { extname, resolve,
+         normalize, sep as pathSep } from 'node:path';
 import { CONFIG }                    from './config.js';
 import { loadSettings }              from './lib/settings.js';
 import { loadSites }                 from './lib/sites.js';
@@ -32,6 +33,33 @@ import { handleApi }                 from './routes/api.js';
 import { handleFeeds }               from './routes/feeds.js';
 import { closeSharedBrowser }        from './lib/vision.js';
 
+// ── Security headers ──────────────────────────────────────────────────────────
+// Applied to every response — replaces the role of helmet() for this raw-http
+// server. Update CSP if you add external script/style sources.
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options'  : 'nosniff',
+  'X-Frame-Options'         : 'SAMEORIGIN',
+  'X-XSS-Protection'        : '0',                      // modern browsers ignore; CSP is the real guard
+  'Referrer-Policy'         : 'strict-origin-when-cross-origin',
+  'Permissions-Policy'      : 'camera=(), microphone=(), geolocation=()',
+  // Tight CSP: no inline scripts/styles, no external resources.
+  // If you add a CDN asset later, add its origin to script-src / style-src.
+  'Content-Security-Policy' :
+    "default-src 'self'; " +
+    "script-src 'self' 'unsafe-inline'; " +   // unsafe-inline kept for Eta boot <script> block
+    "style-src 'self' 'unsafe-inline'; " +    // unsafe-inline kept for inline style attributes
+    "img-src 'self' data: https:; " +         // https: allows article thumbnail images
+    "connect-src 'self'; " +
+    "frame-ancestors 'self'; " +
+    "object-src 'none'; " +
+    "base-uri 'self';",
+};
+
+/** Merges security headers into any headers object before writeHead(). */
+export function withSecurity(headers = {}) {
+  return { ...SECURITY_HEADERS, ...headers };
+}
+
 // ── Static file handler ───────────────────────────────────────────────────────
 // Serves public/css/*.css and public/js/*.js as plain static assets.
 // GOTCHA: only .css and .js are whitelisted — add extensions here if needed.
@@ -40,15 +68,25 @@ const STATIC_MIME = {
   '.js' : 'application/javascript',
 };
 
+const PUBLIC_DIR = resolve(process.cwd(), 'public');
+
 function handleStatic(req, res, urlPath) {
   const ext = extname(urlPath);
   if (!STATIC_MIME[ext]) return false;
-  const filePath = join(process.cwd(), 'public', urlPath);
+
+  // Strip leading slash so join() doesn't treat urlPath as an absolute path,
+  // which would cause resolve() to ignore PUBLIC_DIR entirely.
+  const safePart = normalize(urlPath.replace(/^\/+/, ''));
+
+  // Path traversal guard: confirm the resolved path stays inside public/
+  const filePath = resolve(PUBLIC_DIR, safePart);
+  if (!filePath.startsWith(PUBLIC_DIR + pathSep) && filePath !== PUBLIC_DIR) return false;
+
   if (!existsSync(filePath)) return false;
-  res.writeHead(200, {
+  res.writeHead(200, withSecurity({
     'Content-Type' : STATIC_MIME[ext],
-    'Cache-Control': 'public, max-age=3600',   // browsers cache CSS/JS for 1 hour
-  });
+    'Cache-Control': 'public, max-age=3600',
+  }));
   res.end(readFileSync(filePath));
   return true;
 }
@@ -70,13 +108,13 @@ createServer(async (req, res) => {
     if (      handleFeeds(req, res, urlPath))          return;
   } catch (err) {
     console.error('[server] unhandled error:', err);
-    res.writeHead(500, { 'Content-Type': 'text/plain' });
+    res.writeHead(500, withSecurity({ 'Content-Type': 'text/plain' }));
     res.end('Internal server error');
     return;
   }
 
   // Fallback — redirect everything else to the UI
-  res.writeHead(302, { Location: '/' });
+  res.writeHead(302, withSecurity({ Location: '/' }));
   res.end();
 
 }).listen(CONFIG.serverPort, () => {

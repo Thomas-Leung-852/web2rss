@@ -4,7 +4,18 @@
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { CONFIG, WINDOW_DAYS } from '../config.js';
+import { CONFIG } from '../config.js';
+
+// Publish window options: key → days of history to include in the XML feed.
+// WINDOW_DAYS in config.js is the *retention* ceiling (365 days) — a separate
+// concept from the publish window. This map owns the UI dropdown values.
+export const PUBLISH_WINDOW_DAYS = {
+  '1w' : 7,
+  '2w' : 14,
+  '1m' : 30,
+  '6m' : 180,
+  '12m': 365,
+};
 
 // Full list of Puppeteer KnownDevices keys — used for dropdown validation.
 // Sourced from puppeteer-core; update if Puppeteer adds new devices.
@@ -91,17 +102,29 @@ export const loadSettings = () => {
     if (!existsSync(CONFIG.appSettingPath)) return { ...DEFAULTS };
     const raw = JSON.parse(readFileSync(CONFIG.appSettingPath, 'utf-8'));
     return {
-      publishWindow      : WINDOW_DAYS[raw.publishWindow] ? raw.publishWindow : '1w',
+      publishWindow      : PUBLISH_WINDOW_DAYS[raw.publishWindow] ? raw.publishWindow : '1w',
       pollIntervalMinutes: Math.min(1440, Math.max(30, raw.pollIntervalMinutes || 30)),
       retryCount         : Math.min(2, Math.max(0, Number.isInteger(raw.retryCount) ? raw.retryCount : 2)),
       timeoutMinutes     : Math.min(30, Math.max(2, raw.timeoutMinutes || 2)),
       visionMobileDevice : KNOWN_DEVICES.includes(raw.visionMobileDevice)
                              ? raw.visionMobileDevice
                              : CONFIG.vision.defaultMobileDevice,
-      showFeedThumbnails : raw.showFeedThumbnails !== false, // default true; only false when explicitly set
+      showFeedThumbnails : raw.showFeedThumbnails === true || (raw.showFeedThumbnails === undefined), // default true; false when explicitly false
     };
   } catch { return { ...DEFAULTS }; }
 };
 
-export const saveSettings = (s) =>
-  writeFileSync(CONFIG.appSettingPath, JSON.stringify(s, null, 2), 'utf-8');
+// Explicit field allowlist — only these keys are written to app_setting.json.
+// Extra fields from the request body are silently dropped here as a final
+// safety net, even if validateSettingsBody() already rejected unknowns.
+export const saveSettings = (s) => {
+  const toWrite = {
+    publishWindow       : s.publishWindow,
+    pollIntervalMinutes : s.pollIntervalMinutes,
+    retryCount          : s.retryCount,
+    timeoutMinutes      : s.timeoutMinutes,
+    visionMobileDevice  : s.visionMobileDevice,
+    showFeedThumbnails  : s.showFeedThumbnails,
+  };
+  writeFileSync(CONFIG.appSettingPath, JSON.stringify(toWrite, null, 2), 'utf-8');
+};
